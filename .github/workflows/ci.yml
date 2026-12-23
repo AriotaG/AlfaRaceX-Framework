@@ -72,8 +72,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-arm-none-eabi
-      - name: Fetch STM32CubeF0
-        run: git clone --recursive --depth 1 https://github.com/STMicroelectronics/STM32CubeF0.git "$RUNNER_TEMP/STM32CubeF0"
+      - name: Fetch pinned STM32CubeF0
+        run: bash tools/firmware/fetch_stm32cubef0.sh "$RUNNER_TEMP/STM32CubeF0"
       - name: Configure firmware
         run: >-
           cmake -S targets/stm32f072_common -B build-target
