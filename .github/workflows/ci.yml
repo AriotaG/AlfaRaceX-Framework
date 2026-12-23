@@ -62,7 +62,7 @@ jobs:
         run: bash tools/arm_object_check/check_arm_objects.sh
 
   stm32f072-images:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         role: [C1, C2, BH]
@@ -72,6 +72,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-arm-none-eabi
+          bash tools/firmware/check_arm_toolchain.sh
       - name: Fetch pinned STM32CubeF0
         run: bash tools/firmware/fetch_stm32cubef0.sh "$RUNNER_TEMP/STM32CubeF0"
       - name: Configure firmware

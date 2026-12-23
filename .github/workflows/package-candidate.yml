@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   package:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,6 +26,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-arm-none-eabi
+          bash tools/firmware/check_arm_toolchain.sh
 
       - name: Fetch pinned STM32CubeF0
         run: bash tools/firmware/fetch_stm32cubef0.sh "$RUNNER_TEMP/STM32CubeF0"
