@@ -4,6 +4,7 @@ namespace AlfaRaceX.Vehicle;
 
 public static class ElmCanReply
 {
+    private static readonly char[] LineBreaks = { '\r', '\n' };
     // ATH1 / ATD0 / CAF0: raw CAN data includes ISO-TP PCI. CFC1 handles
     // flow-control at the adapter. Only the requested ECU can supply data.
     public static byte[] Parse(string text, uint responseId)
@@ -11,7 +12,7 @@ public static class ElmCanReply
         var result = new List<byte>();
         int expected = -1, sequence = 1;
         bool completed = false;
-        foreach (string raw in text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        foreach (string raw in text.Split(LineBreaks, StringSplitOptions.RemoveEmptyEntries))
         {
             string line = string.Concat(raw.Where(c => !char.IsWhiteSpace(c)));
             if (line is "" or "SEARCHING..." or "BUSINIT:OK") continue;

@@ -26,9 +26,10 @@ internal interface IPedalRaceXTransport : IDisposable
 
 internal static class PedalRaceXProtocol
 {
+    private static readonly char[] LineBreaks = { '\r', '\n' };
     internal static PedalRaceXStatus Parse(string response)
     {
-        string[] lines = response.Replace(">", "\r").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string[] lines = response.Replace(">", "\r").Split(LineBreaks, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         string[] records = lines.Where(x => x.StartsWith("ARXPRX1:", StringComparison.Ordinal)).ToArray();
         if (records.Length != 1) throw new InvalidDataException("Risposta PedalRaceX assente o ambigua. Richiesto firmware AlfaRaceX C1 con protocollo PedalRaceX v1.");
         string record = records[0];

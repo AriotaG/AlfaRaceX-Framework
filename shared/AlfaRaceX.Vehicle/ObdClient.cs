@@ -9,6 +9,7 @@ public sealed record ObdReading(string SignalId, double Value, string Unit,
 
 public sealed class ObdClient(IElmTransport transport) : IAsyncDisposable
 {
+    private static readonly char[] LineBreaks = { '\r', '\n' };
     private readonly SemaphoreSlim gate = new(1, 1);
     private bool initialized;
     private bool telemetryProven;
@@ -33,7 +34,7 @@ public sealed class ObdClient(IElmTransport transport) : IAsyncDisposable
             foreach (string command in new[] { "ATE0", "ATL0", "ATS1", "ATH1", "ATD0", "ATCAF0", "ATCFC1", "ATSP7", "ATSH18DA10F1", "ATCRA18DAF110" })
             {
                 string reply = await transport.ExchangeAsync(command, token).ConfigureAwait(false);
-                if (!reply.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Any(line => line.Trim() == "OK"))
+                if (!reply.Split(LineBreaks, StringSplitOptions.RemoveEmptyEntries).Any(line => line.Trim() == "OK"))
                     throw new InvalidDataException($"ELM initialization rejected {command}: {reply.Trim()}");
             }
             initialized = true;
@@ -100,7 +101,7 @@ public sealed class ObdClient(IElmTransport transport) : IAsyncDisposable
         foreach (string command in new[] { $"ATSH{request:X8}", $"ATCRA{response:X8}" })
         {
             string reply = await transport.ExchangeAsync(command, token).ConfigureAwait(false);
-            if (!reply.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Any(line => line.Trim() == "OK"))
+            if (!reply.Split(LineBreaks, StringSplitOptions.RemoveEmptyEntries).Any(line => line.Trim() == "OK"))
                 throw new InvalidDataException($"ELM ECU selection rejected {command}: {reply.Trim()}");
         }
         requestHeader = request;
