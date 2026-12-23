@@ -7,6 +7,14 @@ internal static class DfuWorkflowTests
     {
         var progress = new Progress<(string Message, int Progress)>();
         void Check(bool value) { if (!value) throw new Exception("Unsafe DFU workflow ordering"); }
+        // Test-only image with a plausible vector table (SP end of 16 KiB RAM, Thumb reset in flash).
+        static byte[] Bootable(byte fill = 0x00)
+        {
+            byte[] b = Enumerable.Repeat(fill, BackupRestoreService.FlashSize).ToArray();
+            BitConverter.GetBytes(0x20004000u).CopyTo(b, 0);
+            BitConverter.GetBytes(0x080000C1u).CopyTo(b, 4);
+            return b;
+        }
         // Reference signature of the fake session image for a role (test-only, not a golden value).
         RoleSignature[] Known(string role, byte[] image) =>
             [new RegionRoleSignature(role, "test reference", RoleIdentifier.ApplicationSha256(role, image))];
@@ -75,7 +83,7 @@ internal static class DfuWorkflowTests
             Check(!opened);
         });
         test("restore saves original bytes on the same device before write", () => {
-            var backup = BackupRestoreService.SaveSnapshot("BH", Path.Combine(root, "restore-valid"), new byte[BackupRestoreService.FlashSize]);
+            var backup = BackupRestoreService.SaveSnapshot("BH", Path.Combine(root, "restore-valid"), Bootable());
             var session = new Session(); int opens = 0;
             var service = new BackupRestoreService(() => { opens++; return session; });
             service.RestoreAsync("BH", backup.BinPath, progress, _ => { }, default, backup.Sha256,
@@ -92,7 +100,7 @@ internal static class DfuWorkflowTests
             Check(!opened);
         });
         test("valid restore without role confirmation cannot write", () => {
-            var backup = BackupRestoreService.SaveSnapshot("BH", Path.Combine(root, "restore-unconfirmed"), new byte[BackupRestoreService.FlashSize]);
+            var backup = BackupRestoreService.SaveSnapshot("BH", Path.Combine(root, "restore-unconfirmed"), Bootable());
             var session = new Session();
             Reject<InvalidOperationException>(() => new BackupRestoreService(() => session)
                 .RestoreAsync("BH", backup.BinPath, progress, _ => { }, default).GetAwaiter().GetResult());
@@ -173,7 +181,7 @@ internal static class DfuWorkflowTests
             Check(status == RoleMatchStatus.Ambiguous && !s.Events.Contains("flash"));
         });
         test("restore onto an image of another role is refused before erase", () => {
-            var backup = BackupRestoreService.SaveSnapshot("BH", Path.Combine(root, "restore-cross-input"), new byte[BackupRestoreService.FlashSize]);
+            var backup = BackupRestoreService.SaveSnapshot("BH", Path.Combine(root, "restore-cross-input"), Bootable());
             var s = new Session();
             Reject<InvalidOperationException>(() => new BackupRestoreService(() => s).RestoreAsync("BH", backup.BinPath, progress,
                 _ => { }, default, backup.Sha256, Path.Combine(root, "restore-cross"), null, (_, _) => true,
@@ -198,6 +206,59 @@ internal static class DfuWorkflowTests
             Check(RoleIdentifier.Identify(flash, sig).Role == "C1");
             flash[0x17FFF] ^= 0xFF; // last application byte of C1
             Check(RoleIdentifier.Identify(flash, sig).Status == RoleMatchStatus.Unrecognized);
+        });
+        // P0-4: restore edge cases, all refused before the device is opened unless stated.
+        void RefusedBeforeOpen(string name, byte[] image, string role = "BH", string savedRole = "BH")
+        {
+            var backup = BackupRestoreService.SaveSnapshot(savedRole, Path.Combine(root, name), image);
+            bool opened = false;
+            Reject<InvalidDataException>(() => new BackupRestoreService(() => { opened = true; return new Session(); })
+                .RestoreAsync(role, backup.BinPath, progress, _ => { }, default, backup.Sha256, Path.Combine(root, name + "-pre"),
+                    null, (_, _) => true).GetAwaiter().GetResult());
+            Check(!opened);
+        }
+        test("restore refuses blank 0xFF snapshot before device access", () =>
+            RefusedBeforeOpen("restore-blank", Enumerable.Repeat((byte)0xFF, BackupRestoreService.FlashSize).ToArray()));
+        test("restore refuses zeroed snapshot before device access", () =>
+            RefusedBeforeOpen("restore-zero", new byte[BackupRestoreService.FlashSize]));
+        test("restore refuses stack pointer outside RAM or ARM-mode reset vector", () => {
+            byte[] badSp = Bootable(); BitConverter.GetBytes(0x20004004u).CopyTo(badSp, 0);
+            RefusedBeforeOpen("restore-bad-sp", badSp);
+            byte[] armReset = Bootable(); BitConverter.GetBytes(0x080000C0u).CopyTo(armReset, 4);
+            RefusedBeforeOpen("restore-arm-reset", armReset);
+            byte[] outside = Bootable(); BitConverter.GetBytes(0x08020001u).CopyTo(outside, 4);
+            RefusedBeforeOpen("restore-reset-outside", outside);
+        });
+        test("restore of a BH backup selected as C1 is refused before device access", () =>
+            RefusedBeforeOpen("restore-wrong-role", Bootable(), role: "C1", savedRole: "BH"));
+        test("restore refuses truncated or extended file even with matching metadata", () => {
+            var backup = BackupRestoreService.SaveSnapshot("BH", Path.Combine(root, "restore-truncated"), Bootable());
+            byte[] bytes = File.ReadAllBytes(backup.BinPath);
+            foreach (byte[] changed in new[] { bytes[..^1], bytes.Concat(new byte[] { 0 }).ToArray() })
+            {
+                File.WriteAllBytes(backup.BinPath, changed); bool opened = false;
+                Reject<InvalidDataException>(() => new BackupRestoreService(() => { opened = true; return new Session(); })
+                    .RestoreAsync("BH", backup.BinPath, progress, _ => { }, default, backup.Sha256, null, null, (_, _) => true)
+                    .GetAwaiter().GetResult());
+                Check(!opened);
+            }
+        });
+        test("write failure during restore keeps the safety backup and never leaves DFU", () => {
+            var backup = BackupRestoreService.SaveSnapshot("BH", Path.Combine(root, "restore-write-fail-input"), Bootable());
+            var s = new Session { WriteError = true }; BackupResult? saved = null;
+            Reject<IOException>(() => new BackupRestoreService(() => s).RestoreAsync("BH", backup.BinPath, progress, _ => { },
+                default, backup.Sha256, Path.Combine(root, "restore-write-fail"), b => saved = b, (_, _) => true,
+                Known("BH", s.Original)).GetAwaiter().GetResult());
+            Check(saved is not null && File.ReadAllBytes(saved.BinPath).SequenceEqual(s.Original));
+            Check(s.Events.SequenceEqual(new[] { "read", "restore", "dispose" }));
+        });
+        test("write failure during flash keeps the safety backup and never leaves DFU", () => {
+            var s = new Session { WriteError = true }; BackupResult? saved = null;
+            Reject<IOException>(() => new UpdateCoordinator(() => s).FlashAsync(firmware, progress, _ => { }, default,
+                Path.Combine(root, "flash-write-fail"), b => saved = b, (_, _) => true, Known(firmware.Target.Id, s.Original))
+                .GetAwaiter().GetResult());
+            Check(saved is not null && File.ReadAllBytes(saved.BinPath).SequenceEqual(s.Original));
+            Check(s.Events.SequenceEqual(new[] { "read", "flash", "dispose" }));
         });
         test("golden references sign only catalogued images with matching hash and role", () => {
             string dir = Path.Combine(root, "golden"); Directory.CreateDirectory(dir);
@@ -227,6 +288,7 @@ internal static class DfuWorkflowTests
         public readonly List<string> Events = [];
         public readonly byte[] Original = Enumerable.Repeat((byte)0xA5, BackupRestoreService.FlashSize).ToArray();
         public bool ReadError { get; init; }
+        public bool WriteError { get; init; }
         public byte[] ReadMemory(uint address, int length, IProgress<int>? progress, CancellationToken ct, Action<int>? bytesRead = null)
         {
             Events.Add("read");
@@ -238,9 +300,15 @@ internal static class DfuWorkflowTests
         }
         public void ProgramAndVerify(IntelHexImage image, uint pageSize, IProgress<int>? progress, Action<string>? log, CancellationToken ct)
         {
-            Events.Add("flash"); progress?.Report(25); progress?.Report(100);
+            Events.Add("flash");
+            if (WriteError) throw new IOException("test write failure");
+            progress?.Report(25); progress?.Report(100);
         }
-        public void ProgramRawAndVerify(uint address, byte[] data, uint pageSize, IProgress<int>? progress, Action<string>? log, CancellationToken ct) => Events.Add("restore");
+        public void ProgramRawAndVerify(uint address, byte[] data, uint pageSize, IProgress<int>? progress, Action<string>? log, CancellationToken ct)
+        {
+            Events.Add("restore");
+            if (WriteError) throw new IOException("test write failure");
+        }
         public void Leave(uint address) => Events.Add("leave");
         public void Dispose() => Events.Add("dispose");
     }
