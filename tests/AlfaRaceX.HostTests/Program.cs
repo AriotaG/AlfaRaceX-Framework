@@ -206,6 +206,7 @@ try
     BackupImportTests.Run(Test, root);
     PedalRaceXTests.Run(Test);
     DfuWorkflowTests.Run(Test, root, new PreparedFirmware(Manifest().Targets[0], "test-only", Load(upper, payload, eof)));
+    FlashProtectionTests.Run(Test, Path.Combine(root, "flash-protection"));
 }
 finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(root, true); }
 Console.WriteLine($"Failed: {failed}");

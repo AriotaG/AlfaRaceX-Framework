@@ -58,6 +58,7 @@ internal sealed class UpdateCoordinator
             progress.Report(($"Connessione {firmware.Target.Label}...", 0));
             ManifestClient.ValidateTarget(firmware.Target);
             firmware.Image.ValidateApplicationRange(firmware.Target.ApplicationStart, firmware.Target.ApplicationLimitExclusive);
+            FlashMap.AssertUpdatePages(firmware.Target.Id, firmware.Image.TouchedPages(AppConstants.FlashPageSize));
             using var dfu = _openDevice();
             BackupRestoreService.RequireTargetConfirmation(dfu, firmware.Target.Id, confirmTarget, log, ct);
             var (safety, installed) = BackupRestoreService.CaptureSafetyBackupWithData(

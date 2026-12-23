@@ -234,14 +234,7 @@ internal sealed class DfuDevice : IDfuDevice
     private void ErasePage(uint address, CancellationToken ct)
     {
         EnsureIdle();
-        byte[] command =
-        {
-            0x41,
-            (byte)(address & 0xFF),
-            (byte)((address >> 8) & 0xFF),
-            (byte)((address >> 16) & 0xFF),
-            (byte)((address >> 24) & 0xFF)
-        };
+        byte[] command = FlashMap.PageEraseCommand(address);
         _ = Control(Setup(0x21, RequestDnload, 0, (ushort)command.Length), command);
         WaitDownloadIdle(ct);
     }
