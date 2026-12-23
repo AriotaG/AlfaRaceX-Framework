@@ -8,7 +8,7 @@ F06,CAN route-message service,arx_router,CONFIRMED_BY_SOFTWARE_TEST,MEDIUM,UDS r
 F07,DYNO,arx_dyno,CONFIRMED_BY_SOFTWARE_TEST,HIGH,UDS session + toggle write,disabled,BENCH + VEH-ACTIVE (stationary/closed area),ABS/ESC related; restore path to verify
 F08,Q4/AWD control,arx_awd,CONFIRMED_BY_SOFTWARE_TEST,HIGH,UDS IO control 30 ms hold,disabled,BENCH + VEH-ACTIVE (closed area),restore = ReturnControl/reset sequence
 F09,Front brake override / launch,arx_brake_override,CONFIRMED_BY_SOFTWARE_TEST,HIGH,UDS IO control + ReturnControl,disabled,BENCH + VEH-ACTIVE (closed area),brakes; one-shot ReturnControl
-F10,Seat-belt alarm config,arx_seatbelt,CONFIRMED_FROM_SOURCE_CODE,HIGH,UDS IO DID 0x55A0 (not reachable from runtime),not reachable,code review,arx_seatbelt_request has no runtime caller; menu toggle only changes stored value
+F10,Seat-belt alarm config,arx_seatbelt,CONFIRMED_FROM_SOURCE_CODE,HIGH,UDS IO DID 0x55A0 (not reachable from runtime),not reachable,code review,arx_seatbelt_request has no runtime caller; menu toggle only changes stored value; survives bench start - see QN18
 F11,DTC read,arx_faults,CONFIRMED_BY_SOFTWARE_TEST,MEDIUM,UDS 0x19 02 FF,disabled,BENCH + VEH-ACTIVE (stationary),
 F12,DTC clear,arx_faults,CONFIRMED_BY_SOFTWARE_TEST,HIGH,UDS 0x14 FFFFFF per bus,disabled,BENCH + VEH-ACTIVE (stationary),erases fault memory; irreversible
 F13,Odometer blink mask,arx_odometer,CONFIRMED_BY_SOFTWARE_TEST,LOW,BH 0x356 bit transform,disabled,VEH-PASSIVE replay + VEH-ACTIVE,
@@ -37,3 +37,7 @@ F35,Statistics / max-hold,arx_performance/arx_max_hold,CONFIRMED_BY_SOFTWARE_TES
 F36,Save log to flash,arx_stm32f072_log,CONFIRMED_FROM_SOURCE_CODE,MEDIUM,erases/writes 0x0801E000,active,H02 + H03,page not in documented persistent map - see QN09
 F37,Remote start,experimental,UNVERIFIED,HIGH,none,excluded,excluded,reference implementation incomplete
 F38,Fuel-pump force test,experimental,UNVERIFIED,HIGH,none,excluded,excluded,test-only path
+F39,DFU role identification before erase,updater RoleIdentification,CONFIRMED_BY_SOFTWARE_TEST,HIGH,none (host tool; gates DFU erase),n/a,"H01-H02 on bench with each module, golden-references.json (QN21)",other role refused; unknown image needs double override after verified backup
+F40,Flash map guard and page-only erase,updater FlashMap,CONFIRMED_BY_SOFTWARE_TEST,HIGH,none (host tool),n/a,BENCH DFU write with readback of 0x08010000 and 0x0801E000-0x0801FFFF before/after,C1 < 0x08018000; C2/BH < 0x0800F000; mass erase never built
+F41,Restore source validation,updater BackupRestoreService,CONFIRMED_BY_SOFTWARE_TEST,HIGH,none (host tool),n/a,QN20 on golden dumps; BENCH restore of each original,"size, hash/metadata, role, bootable vector table"
+F42,Boot confirmation after DFU,updater BootConfirmation + WindowsBootProbe,PARTIAL,MEDIUM,none (host tool; reads module MSC volume),n/a,"BENCH: flash each module, observe ALFARACEX<role> volume and VERSION.TXT",logic CONFIRMED_BY_SOFTWARE_TEST; Windows probe NEEDS_HARDWARE_TEST; C1 usually DfuExitedOnly (QN19)

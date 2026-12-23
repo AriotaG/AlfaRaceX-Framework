@@ -19,6 +19,8 @@ internal sealed record HistoryEvent(
     string Category,
     string Message);
 
+internal sealed record InstalledFirmware(string Role, string Version, string BootState, string WrittenUtc);
+
 internal sealed class HistoryRepository
 {
     private readonly string _connectionString;
@@ -260,6 +262,20 @@ internal sealed class HistoryRepository
         command.CommandText = "SELECT Value FROM Settings WHERE Key = $key LIMIT 1;";
         command.Parameters.AddWithValue("$key", key);
         return command.ExecuteScalar() as string;
+    }
+
+    // Last write performed by this PC on a module. "Installed" is shown only from this
+    // record; the published manifest version never stands in for it.
+    public void SetInstalledFirmware(string role, string version, string bootState, DateTime utc) =>
+        SetSetting($"Installed.{role}", System.Text.Json.JsonSerializer.Serialize(
+            new InstalledFirmware(role, version, bootState, utc.ToUniversalTime().ToString("O"))));
+
+    public InstalledFirmware? GetInstalledFirmware(string role)
+    {
+        string? json = GetSetting($"Installed.{role}");
+        if (json is null) return null;
+        try { return System.Text.Json.JsonSerializer.Deserialize<InstalledFirmware>(json); }
+        catch (System.Text.Json.JsonException) { return null; }
     }
 
     public void SetSetting(string key, string value)

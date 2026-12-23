@@ -1031,6 +1031,7 @@ internal sealed class MainForm : Form
 
         try
         {
+            var unconfirmed = new HashSet<string>(StringComparer.Ordinal);
             for (int index = 0; index < _prepared.Count; index++)
             {
                 PreparedFirmware firmware = _prepared[index];
@@ -1067,41 +1068,53 @@ internal sealed class MainForm : Form
                     SetProgressMessage(x.Message, overall);
                 });
 
-                await _coordinator.FlashAsync(
+                FlashOutcome outcome = await _coordinator.FlashAsync(
                     firmware,
                     progress,
                     m => Log(m),
-                    _cts.Token, confirmTarget: ConfirmDfuTarget);
+                    _cts.Token, confirmTarget: ConfirmDfuTarget,
+                    roleSignatures: BuildRoleSignatures(), confirmOverride: ConfirmRoleOverride,
+                    expectedVersion: _manifest.Version);
 
-                SetModuleInstalled(
-                    firmware.Target.Id,
-                    _manifest.Version);
-                Log($"{firmware.Target.Label}: completato.");
+                if (outcome.BootConfirmed)
+                {
+                    SetModuleInstalled(firmware.Target.Id, outcome.ReadVersion ?? _manifest.Version);
+                    unconfirmed.Remove(firmware.Target.Id);
+                }
+                else
+                {
+                    SetModuleState(firmware.Target.Id, "Scritto, avvio da confermare", ArxTheme.Amber);
+                    unconfirmed.Add(firmware.Target.Id);
+                }
+                Log($"{firmware.Target.Label}: {outcome.Detail}");
 
                 MessageBox.Show(
                     this,
-                    $"{firmware.Target.Label} completato e verificato.\n\n" +
+                    $"{outcome.Detail}\n\n" +
                     "Scollega il cavo prima di passare al modulo successivo.",
                     "AlfaRaceX",
                     MessageBoxButtons.OK,
-                    MessageBoxIcon.Information);
+                    outcome.BootConfirmed ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
             }
 
             _dashboardSteps.Step = 5;
             _dashboardSteps.ProgressValue = 100;
             _updateSteps.Step = 5;
             _updateSteps.ProgressValue = 100;
-            _updatePageStatus.Text =
-                $"AlfaRaceX {_manifest.Version} installato e verificato sui tre moduli.";
+            _updatePageStatus.Text = unconfirmed.Count == 0
+                ? $"AlfaRaceX {_manifest.Version} installato e avviato sui tre moduli."
+                : $"AlfaRaceX {_manifest.Version} scritto e verificato; avvio da confermare: {string.Join(", ", unconfirmed)}.";
 
-            Log($"AlfaRaceX {_manifest.Version}: aggiornamento completo.");
+            Log(unconfirmed.Count == 0
+                ? $"AlfaRaceX {_manifest.Version}: aggiornamento completo, avvii confermati."
+                : $"AlfaRaceX {_manifest.Version}: scrittura completa; avvio non confermato per {string.Join(", ", unconfirmed)}.");
 
             MessageBox.Show(
                 this,
-                $"AlfaRaceX {_manifest.Version} installato e verificato sui tre moduli.",
+                _updatePageStatus.Text,
                 "AlfaRaceX",
                 MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
+                unconfirmed.Count == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         }
         catch (OperationCanceledException)
         {
@@ -1203,6 +1216,26 @@ internal sealed class MainForm : Form
         }
     }
 
+    // The legacy updater knows only the ARX images of the SHA-256 verified package.
+    private IReadOnlyList<RoleSignature> BuildRoleSignatures() =>
+        (_prepared ?? []).Select(p => (RoleSignature)new HexRoleSignature(p.Target.Id, $"ARX {_manifest?.Version}", p.Image)).ToList();
+
+    private bool ConfirmRoleOverride(RoleIdentification identification, BackupResult backup)
+    {
+        if (InvokeRequired)
+            return (bool)Invoke(new Func<bool>(() => ConfirmRoleOverride(identification, backup)));
+        return MessageBox.Show(this,
+            $"Il contenuto del modulo non è stato riconosciuto ({identification.Describe()}).\n\n" +
+            $"Backup preventivo verificato:\n{backup.BinPath}\nSHA-256 {backup.Sha256}\n\n" +
+            "Proseguire solo se il modulo collegato è certamente quello scelto. Continuare?",
+            "Ruolo non verificato", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes &&
+            MessageBox.Show(this,
+            "Seconda conferma: la scrittura cancellerà le pagine del firmware di un modulo non identificato. Confermi?",
+            "Conferma definitiva", MessageBoxButtons.YesNo, MessageBoxIcon.Stop,
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+    }
+
     private bool ConfirmDfuTarget(string role, string devicePath)
     {
         if (InvokeRequired)
@@ -1281,7 +1314,8 @@ internal sealed class MainForm : Form
                 path,
                 progress,
                 m => Log(m),
-                _cts.Token, confirmTarget: ConfirmDfuTarget);
+                _cts.Token, confirmTarget: ConfirmDfuTarget,
+                roleSignatures: BuildRoleSignatures(), confirmOverride: ConfirmRoleOverride);
 
             _restoreResult.Text = $"Ripristino {role} completato e verificato.";
             Log($"Ripristino {role} completato e verificato.");

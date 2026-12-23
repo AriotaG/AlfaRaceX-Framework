@@ -147,7 +147,23 @@ internal sealed class BackupRestoreService
         if (expectedSha256 is not null && !string.Equals(hash, expectedSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Il backup è cambiato dopo la catalogazione. Ripristino rifiutato.");
         VerifyMetadataIfPresent(role, binPath, hash);
+        if (requireIntegrity) ValidateBootableImage(data);
         return (data, hash);
+    }
+
+    // A restore must leave an application that can start: initial stack pointer inside the
+    // 16 KiB RAM (linker scripts: 0x20000000 + 16K) and a Thumb reset vector inside the
+    // 128 KiB image. A blank (0xFF) or zeroed snapshot is kept as evidence but never written.
+    internal static void ValidateBootableImage(byte[] data)
+    {
+        if (data.Length < 8) throw new InvalidDataException("Backup senza tabella dei vettori.");
+        uint sp = BitConverter.ToUInt32(data, 0);
+        uint reset = BitConverter.ToUInt32(data, 4);
+        bool spOk = sp > 0x20000000u && sp <= 0x20004000u && sp % 4 == 0;
+        bool resetOk = (reset & 1u) == 1u && reset >= FlashStart + 8 && reset < FlashStart + (uint)FlashSize;
+        if (!spOk || !resetOk)
+            throw new InvalidDataException(
+                $"Ripristino rifiutato: il backup non contiene un firmware avviabile (SP 0x{sp:X8}, reset 0x{reset:X8}).");
     }
 
     public Task RestoreAsync(
@@ -159,7 +175,9 @@ internal sealed class BackupRestoreService
         string? expectedSha256 = null,
         string? safetyBackupFolder = null,
         Action<BackupResult>? backupCreated = null,
-        Func<string, string, bool>? confirmTarget = null)
+        Func<string, string, bool>? confirmTarget = null,
+        IReadOnlyList<RoleSignature>? roleSignatures = null,
+        Func<RoleIdentification, BackupResult, bool>? confirmOverride = null)
     {
         role = NormalizeRole(role);
 
@@ -171,7 +189,9 @@ internal sealed class BackupRestoreService
             using var dfu = _openDevice();
 
             RequireTargetConfirmation(dfu, role, confirmTarget, log, ct);
-            CaptureSafetyBackup(dfu, role, safetyBackupFolder, log, ct, backupCreated);
+            var (safety, installed) = CaptureSafetyBackupWithData(dfu, role, safetyBackupFolder, log, ct, backupCreated);
+            ct.ThrowIfCancellationRequested();
+            RoleIdentifier.Enforce(role, installed, roleSignatures, safety, confirmOverride, log);
             ct.ThrowIfCancellationRequested();
             log($"Ripristino {role}: SHA-256 {hash}.");
             var restoreProgress = new InlineProgress<int>(p =>
@@ -211,7 +231,13 @@ internal sealed class BackupRestoreService
     }
 
     internal static BackupResult CaptureSafetyBackup(IDfuDevice device, string role, string? folder,
-        Action<string> log, CancellationToken ct, Action<BackupResult>? backupCreated)
+        Action<string> log, CancellationToken ct, Action<BackupResult>? backupCreated) =>
+        CaptureSafetyBackupWithData(device, role, folder, log, ct, backupCreated).Backup;
+
+    // Returns the exact bytes that were saved and verified, so role identification
+    // inspects the same image that the operator can restore.
+    internal static (BackupResult Backup, byte[] Data) CaptureSafetyBackupWithData(IDfuDevice device, string role,
+        string? folder, Action<string> log, CancellationToken ct, Action<BackupResult>? backupCreated)
     {
         ct.ThrowIfCancellationRequested();
         folder ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AlfaRaceX", "Backups");
@@ -221,7 +247,7 @@ internal sealed class BackupRestoreService
         BackupResult backup = SaveSnapshot(role, folder, data, device.DevicePath);
         backupCreated?.Invoke(backup);
         log($"Backup preventivo verificato: {backup.BinPath}; SHA-256 {backup.Sha256}.");
-        return backup;
+        return (backup, data);
     }
 
     private static void VerifyMetadataIfPresent(

@@ -115,6 +115,7 @@ foreach(test_name
     log_export
     menu_input_runtime
     stress_runtime
+    bench_start_sweep
 )
     arx_add_test(${test_name})
 endforeach()

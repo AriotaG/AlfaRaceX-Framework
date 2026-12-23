@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 typedef struct {
     ArxCanFrame can[64];
@@ -238,9 +239,58 @@ static void telemetry_runtime_unit(void){
     assert(rt.interchip.tx.count>0u); /* formatted dashboard text queued for BH */
 }
 
+/*
+ * P0-3: with the bench profile applied to a worst-case stored configuration,
+ * a runtime that sees engine traffic and shows the telemetry page sends no CAN
+ * frame for 60 s. Frames replayed are the ones already used in this file.
+ */
+static void bench_start_silent_unit(ArxRuntimeRole role){
+    Sink sink={0};
+    ArxRuntimeOps o=ops(&sink);
+    ArxRuntime rt;
+    arx_runtime_init(&rt,role,&o);
+
+    uint16_t all[ARX_CONFIG_LEGACY_SLOT_COUNT];
+    for(size_t i=0;i<ARX_CONFIG_LEGACY_SLOT_COUNT;i++)all[i]=1u;
+    all[19]=ARX_CFG_PEDAL_LIMITER;all[23]=2u;all[24]=2u;all[25]=2u;all[28]=3u;
+    all[30]=0u;all[31]=0u; /* sniffer/ELM: USB-host driven, covered by QN17 */
+    ArxRuntimeConfig cfg;
+    assert(arx_config_import_legacy_slots(all,&cfg));
+    arx_config_apply_bench_start(&cfg);
+    arx_runtime_apply_config(&rt,&cfg,0u);
+
+    rt.menu.visible=true;
+    rt.menu.level=ARX_MENU_LEVEL_SUB;
+    rt.menu.main_page=1u;
+    size_t can_total=0u;
+    for(uint32_t t=10u;t<=60000u;t+=10u){
+        if(t%100u==0u){
+            ArxCanFrame rpm={.bus=ARX_BUS_C1,.id=0x0FC,.dlc=8,.data={0x1F,0x40,0,0,0,0,0,0}};
+            ArxCanFrame bat={.bus=ARX_BUS_C1,.id=0x41Au,.dlc=6,.data={0,70,0,0,0x9C,0x40}};
+            arx_runtime_on_can(&rt,&rpm,t);
+            arx_runtime_on_can(&rt,&bat,t);
+            rt.menu.param_page=(uint8_t)((t/1000u)%8u);
+        }
+        arx_runtime_tick(&rt,t);
+        (void)arx_runtime_drain_can(&rt,t,16u);
+        if(sink.can_count){
+            if(getenv("ARX_BENCH_VERBOSE"))
+                for(size_t i=0;i<sink.can_count;i++)
+                    fprintf(stderr,"role %d t=%u id=0x%X dlc=%u\n",(int)role,(unsigned)t,
+                        (unsigned)sink.can[i].id,(unsigned)sink.can[i].dlc);
+            can_total+=sink.can_count;sink.can_count=0u;
+        }
+    }
+    assert(can_total==0u);
+    assert(rt.telemetry_last_poll_ms==0u);
+}
+
 int main(void){
     elm_runtime_unit();
     telemetry_runtime_unit();
+    bench_start_silent_unit(ARX_RUNTIME_C1);
+    bench_start_silent_unit(ARX_RUNTIME_C2);
+    bench_start_silent_unit(ARX_RUNTIME_BH);
 
     Sink sink={0};
     ArxRuntimeOps o=ops(&sink);

@@ -62,7 +62,13 @@ public partial class MainWindow : Window
         try
         {
             StartupLog.Write("CREATE_WEBVIEW2");
-            var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: DesktopPaths.WebView2);
+            // Diagnostic switch for the 0xC0000022 GPU-process failure seen on one PC
+            // (FUNCTIONAL_VALIDATION_2026-09-26): isolates GPU from profile/permission causes.
+            bool disableGpu = Environment.GetCommandLineArgs()
+                .Contains("--webview-disable-gpu", StringComparer.OrdinalIgnoreCase);
+            var options = new CoreWebView2EnvironmentOptions(disableGpu ? "--disable-gpu" : null);
+            StartupLog.Write(disableGpu ? "WEBVIEW2_GPU_DISABLED" : "WEBVIEW2_GPU_DEFAULT");
+            var environment = await CoreWebView2Environment.CreateAsync(null, DesktopPaths.WebView2, options);
             await Browser.EnsureCoreWebView2Async(environment);
             Browser.CoreWebView2.ProcessFailed += (_, failure) =>
                 _history.AddEvent("ERROR", "WEBVIEW2",
@@ -289,7 +295,8 @@ public partial class MainWindow : Window
                     label = t.Label,
                     portHint = t.PortHint,
                     sha256 = t.Sha256,
-                    prepared = _prepared.ContainsKey(t.Id)
+                    prepared = _prepared.ContainsKey(t.Id),
+                    installed = _history.GetInstalledFirmware(t.Id)
                 })
             });
             await SendDashboardAsync();
@@ -334,9 +341,21 @@ public partial class MainWindow : Window
                 Post("operationProgress", new { kind = "flash", role, message = p.Message, progress = p.Progress }));
 
             Log("INFO", "FLASH", $"Avvio programmazione {role} firmware {_manifest?.Version}.");
-            await _updates.FlashAsync(firmware, progress, msg => Log("INFO", "DFU", msg), ct, DesktopPaths.Backups, CatalogSafetyBackup, ConfirmDfuTarget);
-            Log("INFO", "FLASH", $"Programmazione {role} completata e verificata.");
-            Post("operationComplete", new { kind = "flash", role, message = $"{role} programmato e verificato." });
+            string version = _manifest?.Version ?? "?";
+            FlashOutcome outcome = await _updates.FlashAsync(firmware, progress, msg => Log("INFO", "DFU", msg), ct,
+                DesktopPaths.Backups, CatalogSafetyBackup, ConfirmDfuTarget, BuildRoleSignatures(), ConfirmRoleOverride, version);
+            _history.SetInstalledFirmware(role, version, outcome.Boot.ToString(), DateTime.UtcNow);
+            if (outcome.BootConfirmed)
+            {
+                Log("INFO", "FLASH", outcome.Detail);
+                Post("operationComplete", new { kind = "flash", role, message = $"{role} V.{outcome.ReadVersion} installato e avviato." });
+            }
+            else
+            {
+                Log("WARN", "FLASH", outcome.Detail);
+                Post("operationWarning", new { kind = "flash", role, message = outcome.Detail });
+            }
+            await SendManifestAsync(force: false); // refresh the installed line, keep prepared images
         });
     }
 
@@ -397,7 +416,8 @@ public partial class MainWindow : Window
                 backup.BinPath,
                 progress,
                 msg => Log("INFO", "DFU", msg),
-                ct, backup.Sha256, DesktopPaths.Backups, CatalogSafetyBackup, ConfirmDfuTarget);
+                ct, backup.Sha256, DesktopPaths.Backups, CatalogSafetyBackup, ConfirmDfuTarget,
+                BuildRoleSignatures(), ConfirmRoleOverride);
 
             Log("INFO", "RESTORE", $"Ripristino {backup.Role} completato e verificato.");
             Post("operationComplete", new { kind = "restore", role = backup.Role, message = $"Ripristino {backup.Role} completato." });
@@ -412,6 +432,29 @@ public partial class MainWindow : Window
             "La scrittura modifica il firmware. In caso di dubbio scegli No e verifica il collegamento.",
             $"Conferma modulo {role}", MessageBoxButton.YesNo, MessageBoxImage.Warning,
             MessageBoxResult.No) == MessageBoxResult.Yes);
+
+    // Known images used to identify the installed role before any erase: the three ARX images
+    // of the SHA-256 verified package and the owner's catalogued original dumps.
+    private IReadOnlyList<RoleSignature> BuildRoleSignatures()
+    {
+        var signatures = new List<RoleSignature>();
+        foreach (PreparedFirmware prepared in _prepared.Values)
+            signatures.Add(new HexRoleSignature(prepared.Target.Id, $"ARX {_manifest?.Version} verificato SHA-256", prepared.Image));
+        signatures.AddRange(GoldenReferenceSignatures.Load(DesktopPaths.GoldenReferences,
+            _history.GetBackups().Select(b => (b.Role, b.Sha256, b.BinPath)), msg => Log("WARN", "ROLE", msg)));
+        return signatures;
+    }
+
+    private bool ConfirmRoleOverride(RoleIdentification identification, BackupResult backup) => Dispatcher.Invoke(() =>
+        MessageBox.Show(this,
+            $"Il contenuto del modulo non è stato riconosciuto ({identification.Describe()}).\n\n" +
+            $"Backup preventivo verificato:\n{backup.BinPath}\nSHA-256 {backup.Sha256}\n\n" +
+            "Proseguire solo se il modulo collegato è certamente quello scelto. Continuare?",
+            "Ruolo non verificato", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes &&
+        MessageBox.Show(this,
+            "Seconda conferma: la scrittura cancellerà le pagine del firmware di un modulo non identificato. " +
+            "Il ripristino richiede il backup indicato e una DFU funzionante. Confermi la scrittura?",
+            "Conferma definitiva", MessageBoxButton.YesNo, MessageBoxImage.Stop, MessageBoxResult.No) == MessageBoxResult.Yes);
 
     private void CatalogSafetyBackup(BackupResult backup)
     {

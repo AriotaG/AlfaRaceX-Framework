@@ -105,10 +105,62 @@ jobs:
           if (Test-Path $installRoot) { Remove-Item $installRoot -Recurse -Force }
           $setupProc = Start-Process -FilePath ".\artifacts\AlfaRaceX-Setup.exe" -ArgumentList @("--silent","--installto",$installRoot) -Wait -PassThru
           if ($setupProc.ExitCode -ne 0) { throw "Installer returned exit code $($setupProc.ExitCode)." }
-          $exe = Get-ChildItem $installRoot -Recurse -Filter "AlfaRaceX.exe" | Select-Object -First 1
-          if (-not $exe) { throw "Installed AlfaRaceX.exe not found." }
-          $smokeProc = Start-Process -FilePath $exe.FullName -ArgumentList "--smoke-test" -Wait -PassThru
+          # The install root also holds a Velopack launcher named AlfaRaceX.exe; test the application.
+          $exe = Get-ChildItem $installRoot -Recurse -Filter "AlfaRaceX.exe" |
+            Where-Object { Test-Path (Join-Path $_.DirectoryName "wwwroot\index.html") } | Select-Object -First 1
+          if (-not $exe) { throw "Installed AlfaRaceX.exe with wwwroot not found." }
+          $probeRoot = Join-Path $env:RUNNER_TEMP "AlfaRaceX-Installed-Smoke-$([guid]::NewGuid().ToString('N'))"
+          $smokeProc = Start-Process -FilePath $exe.FullName -ArgumentList @("--smoke-test", "`"--smoke-root=$probeRoot`"") -Wait -PassThru
           if ($smokeProc.ExitCode -ne 0) { throw "Installed executable smoke test failed with code $($smokeProc.ExitCode)." }
+          if (-not (Test-Path (Join-Path $probeRoot "alfaracex.db"))) { throw "Installed smoke test left no database: application not exercised." }
+          Write-Host "PASS installed smoke: $($exe.FullName)"
+
+      - name: Installer matrix (WebView2 installed, reinstall, uninstall keeps user data)
+        run: |
+          $installRoot = Join-Path $env:RUNNER_TEMP "AlfaRaceX-Installed"
+          Get-ChildItem $installRoot -Recurse -Filter "*.exe" | ForEach-Object { Write-Host "installed: $($_.FullName)" }
+          # The real application sits next to its wwwroot; a launcher stub may return at once.
+          $app = Get-ChildItem $installRoot -Recurse -Filter "AlfaRaceX.exe" |
+            Where-Object { Test-Path (Join-Path $_.DirectoryName "wwwroot\index.html") } | Select-Object -First 1
+          if (-not $app) { throw "Installed AlfaRaceX.exe with wwwroot not found." }
+          Write-Host "application exe: $($app.FullName)"
+          # 1. Real WebView2 UI from the installed location, isolated profile.
+          #    Exit code alone is not evidence: the result file and screenshots are required.
+          $uiRoot = Join-Path $env:RUNNER_TEMP "AlfaRaceX-Installed-UI-$([guid]::NewGuid().ToString('N'))"
+          $t0 = Get-Date
+          $ui = Start-Process -FilePath $app.FullName -ArgumentList @("--ui-smoke-test", "`"--smoke-root=$uiRoot`"") -WindowStyle Hidden -PassThru
+          if (-not $ui.WaitForExit(120000)) { Stop-Process -Id $ui.Id -Force; throw "Installed WebView2 UI smoke timed out." }
+          $elapsed = [int]((Get-Date) - $t0).TotalSeconds
+          $result = Join-Path $uiRoot "ui-smoke-result.txt"
+          if ($ui.ExitCode -ne 0) { if (Test-Path $result) { Get-Content $result }; throw "Installed WebView2 UI smoke failed with code $($ui.ExitCode)." }
+          if (-not (Test-Path $result) -or -not ((Get-Content $result -Raw).StartsWith("PASS:"))) { throw "Installed UI smoke left no PASS result file." }
+          $shots = @(Get-ChildItem $uiRoot -Filter "ui-*.png").Count
+          if ($shots -lt 7) { throw "Installed UI smoke produced $shots screenshots, expected at least 7." }
+          Write-Host "PASS installed WebView2 UI smoke ($elapsed s, $shots screenshots)"
+          # User data lives outside the install folder; a backup marker must survive.
+          $data = Join-Path $env:LOCALAPPDATA "AlfaRaceX\Desktop\Backups"
+          New-Item -ItemType Directory -Force -Path $data | Out-Null
+          $marker = Join-Path $data "installer-matrix-marker.bin"
+          [IO.File]::WriteAllBytes($marker, [byte[]](1..64))
+          $markerHash = (Get-FileHash $marker -Algorithm SHA256).Hash
+          # 2. Reinstall over the existing installation.
+          $re = Start-Process -FilePath ".\artifacts\AlfaRaceX-Setup.exe" -ArgumentList @("--silent","--installto",$installRoot) -Wait -PassThru
+          if ($re.ExitCode -ne 0) { throw "Reinstall returned exit code $($re.ExitCode)." }
+          $s = Start-Process -FilePath $app.FullName -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($s.ExitCode -ne 0) { throw "Smoke after reinstall failed with code $($s.ExitCode)." }
+          if ((Get-FileHash $marker -Algorithm SHA256).Hash -ne $markerHash) { throw "Reinstall changed user backup data." }
+          Write-Host "PASS reinstall keeps app working and user data intact"
+          # 3. Uninstall through the Velopack updater; user data must remain.
+          $update = Get-ChildItem $installRoot -Recurse -Filter "Update.exe" | Select-Object -First 1
+          if (-not $update) { throw "Update.exe not found in installation." }
+          $un = Start-Process -FilePath $update.FullName -ArgumentList @("--uninstall","--silent") -Wait -PassThru
+          Write-Host "Uninstall exit code $($un.ExitCode)"
+          Start-Sleep -Seconds 5
+          $left = Get-ChildItem $installRoot -Recurse -Filter "AlfaRaceX.exe" -ErrorAction SilentlyContinue
+          if ($left) { throw "AlfaRaceX.exe still present after uninstall (exit $($un.ExitCode))." }
+          if (-not (Test-Path $marker) -or (Get-FileHash $marker -Algorithm SHA256).Hash -ne $markerHash) { throw "Uninstall removed or changed user backup data." }
+          Write-Host "PASS uninstall removes the app and keeps user data"
+          Remove-Item $marker -Force
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4

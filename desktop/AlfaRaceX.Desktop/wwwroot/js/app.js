@@ -91,6 +91,19 @@
     $('sideStatusDot').classList.toggle('ok', connected);
   }
 
+  // Installed = last write done from this PC, with its boot outcome; never the published version.
+  function installedText(i) {
+    if (!i) return 'Installato: non noto (nessuna scrittura da questo PC)';
+    const when = esc(String(i.WrittenUtc || '').slice(0, 10));
+    const v = esc(i.Version);
+    switch (i.BootState) {
+      case 'Confirmed': return `Installato: V.${v} · avvio confermato · ${when}`;
+      case 'VersionMismatch': return `Scritto V.${v} · il modulo riporta un'altra versione · ${when}`;
+      case 'DfuExitedOnly': return `Scritto V.${v} · uscito da DFU, avvio non confermato · ${when}`;
+      default: return `Scritto V.${v} · avvio non confermato · ${when}`;
+    }
+  }
+
   function renderManifest(m) {
     state.manifest = m;
     $('firmwareBadge').textContent = `Firmware disponibile ${m.version}`;
@@ -100,10 +113,11 @@
         <h3>${esc(t.id)}</h3>
         <div class="port">${esc(t.label)} · ${esc(t.portHint)}</div>
         <div class="hash" title="${esc(t.sha256)}">SHA-256 ${esc(t.sha256)}</div>
+        <div class="port">${installedText(t.installed)}</div>
         <button class="btn-arx flash-btn" data-role="${esc(t.id)}" ${t.prepared && !state.busy ? '' : 'disabled'}>Programma ${esc(t.id)}</button>
       </article>`).join('');
     document.querySelectorAll('.flash-btn').forEach(b => b.addEventListener('click', () => {
-      if (confirm(`Programmare il modulo ${b.dataset.role}?\n\nCollega un solo modulo in DFU e verifica la porta fisica. Il ruolo MCU non è riconosciuto automaticamente. Verrà creato un backup prima della scrittura.`))
+      if (confirm(`Programmare il modulo ${b.dataset.role}?\n\nCollega un solo modulo in DFU e verifica la porta fisica. Verrà creato un backup; poi il contenuto installato viene confrontato con le immagini note prima di cancellare qualsiasi pagina.`))
         host('flashRole', { role: b.dataset.role });
     }));
     updateControls();
@@ -270,6 +284,11 @@
       case 'operationComplete':
         renderOperation(d.message || 'Operazione completata.', 100);
         toast(d.message || 'Operazione completata.', 'Completato');
+        host('refreshDashboard');
+        break;
+      case 'operationWarning':
+        renderOperation(d.message || 'Operazione da verificare.', 100);
+        toast(d.message || 'Operazione da verificare.', 'Da verificare');
         host('refreshDashboard');
         break;
       case 'operationFailed': renderOperation(`Operazione fallita: ${d.message || 'consulta i log.'}`); toast(d.message || 'Operazione fallita.', 'Errore'); break;
