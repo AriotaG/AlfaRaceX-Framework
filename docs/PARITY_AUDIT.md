@@ -8,6 +8,12 @@ AlfaRaceX uses a **parity-first** development rule:
 4. improve internals without silently changing the wire protocol,
 5. introduce behavior-changing improvements only as explicit ARX options.
 
+**Parity reference.** "Parity" means parity with the owner's three physical BACCAble
+V.3.2.4 dumps (C1, C2, BH; see `GOLDEN_REFERENCE_CONTRACT.md`), not with the current
+upstream BACCAble sources. Where ARX code cites upstream sources, that behavior is
+`CONFLICTING_EVIDENCE` until it is checked against the V.3.2.4 dumps. The statuses
+below are software evidence (`CONFIRMED_BY_SOFTWARE_TEST`), not hardware or vehicle evidence.
+
 ## Audit status
 
 | Functional family | ARX module | Reference behavior represented | Improvement |
@@ -39,7 +45,10 @@ AlfaRaceX uses a **parity-first** development rule:
 | CAN sniffer | `arx_sniffer` | Yes, stream/ring policy | blocking USB/HAL work remains target-side |
 | ELM-compatible diagnostics | `arx_elm327` | AT state and request core expanded | cross-controller CAN bridge remains target-side |
 | Dashboard/menu transport | `arx_dashboard` | BH text-frame transport represented | menu rendering kept separate |
-| Hardware target | `targets/` | Not yet bound | STM32 target integration is the next flashability gate |
+| Performance timing | `arx_performance` | Yes | explicit run states and storage-independent best update |
+| Max Hold | `arx_max_hold` | Yes | typed volatile slots |
+| Configuration persistence | `arx_config` | Functional meanings preserved | dual-slot generation + CRC32 |
+| Hardware target | `targets/` | Bound: C1/C2/BH images build and link in CI | physical bench validation pending (H01–H05) |
 
 ## Deliberately excluded from the stable profile
 
@@ -47,7 +56,3 @@ Features found only as inactive, commented, or test-only logic are not promoted 
 the stable ARX feature set until they have a validated activation path.
 
 This prevents dormant experiments from being mistaken for production behavior.
-
-| Performance timing | `arx_performance` | Yes | explicit run states and storage-independent best update |
-| Max Hold | `arx_max_hold` | Yes | typed volatile slots |
-| Configuration persistence | `arx_config` | Functional meanings preserved | dual-slot generation + CRC32 |

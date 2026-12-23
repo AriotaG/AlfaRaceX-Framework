@@ -239,6 +239,13 @@ disabled in the stable profile.
 
 The current development branch follows a parity-first rule. See `docs/PARITY_AUDIT.md` and `docs/FEATURE_MATRIX.md`.
 
+Parity is measured against the owner's three physical BACCAble **V.3.2.4** dumps
+(C1, C2, BH), not against the current upstream BACCAble sources. The dumps are private
+and are not part of this repository (`docs/GOLDEN_REFERENCE_CONTRACT.md`). Parity
+claims in this repository are software evidence only: no feature is yet confirmed on
+hardware or on the vehicle, and every active vehicle function starts disabled in images
+built with `ARX_SAFE_BENCH_START=ON` (the default).
+
 ## Function-by-function parity audit
 
 Functional compatibility is tracked explicitly in

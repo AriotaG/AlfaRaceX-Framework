@@ -4,6 +4,12 @@ This document is the engineering gate for functional parity. A feature is marked
 `PARITY` only when its observable behavior, message format, timing and restoration
 logic are represented in ARX and covered by deterministic tests.
 
+**Parity reference.** "Parity" means parity with the owner's three physical BACCAble
+V.3.2.4 dumps (C1, C2, BH; see `GOLDEN_REFERENCE_CONTRACT.md`), not with the current
+upstream BACCAble sources. Where ARX code cites upstream sources, that behavior is
+`CONFLICTING_EVIDENCE` until it is checked against the V.3.2.4 dumps. The statuses
+below are software evidence (`CONFIRMED_BY_SOFTWARE_TEST`), not hardware or vehicle evidence.
+
 ## Status legend
 
 - `PARITY`: behavior is represented in the portable ARX core.
@@ -48,6 +54,7 @@ logic are represented in ARX and covered by deterministic tests.
 | Inter-controller link | PARITY / TARGET | deployed 19-byte 0x20-padded control frames, queue size 10 and 250/200 ms normal timing represented; checksummed 0x0E/0x0F/0x10 diagnostic frames are integrated with priority over normal queued traffic |
 | Statistics / max-hold | PARITY / TARGET | 0-100/100-200 timing, 10 ms start compensation, 20/40 s timeout, best-time dirty state and two-value max hold implemented and runtime-wired |
 | Save log to filesystem | IMPROVED / TARGET | portable CSV frame exporter implemented; FAT/MSC target sink remains to bind on the existing board |
+| Runtime orchestration | PARITY / TARGET | role-specific C1/C2/BH RX dispatch, periodic scheduling, prioritized CAN TX and 19-byte inter-controller control are integrated and host-tested |
 | Remote start | REFERENCE EXPERIMENTAL | intentionally not promoted; reference implementation is commented/incomplete |
 | Fuel-pump force test | REFERENCE EXPERIMENTAL | source contains a test path requiring separate security/UDS review |
 
@@ -68,5 +75,3 @@ do not silently change the feature contract. Typical improvements are:
 
 Hardware-dependent parity is not claimed until the actual target layer provides the
 same CAN controllers, UART, USB, GPIO, flash and low-power behavior.
-
-| Runtime orchestration | PARITY / TARGET | role-specific C1/C2/BH RX dispatch, periodic scheduling, prioritized CAN TX and 19-byte inter-controller control are integrated and host-tested |

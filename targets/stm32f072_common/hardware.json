@@ -2,7 +2,13 @@
   "schema": 1,
   "mcu": {
     "family": "STM32F0",
-    "device": "STM32F072C8T6-compatible deployed target",
+    "device": "STM32F072 deployed target; exact part number and Flash size NOT established",
+    "flash_size_evidence": {
+      "class": "NEEDS_HARDWARE_TEST",
+      "open_question": "Q02",
+      "procedure": "H02",
+      "note": "Previous label STM32F072C8T6 implies 64 KiB; owner DFU backups read 131072 bytes and the C1 linker uses 96 KiB. Do not rely on either value until the flash-size register is read on each module."
+    },
     "core": "Cortex-M0",
     "ram_bytes": 16384,
     "system_clock_hz": 48000000,

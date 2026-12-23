@@ -5,6 +5,12 @@ behavior at protocol/state-machine level. The STM32F072 C1/C2/BH target layer no
 builds and links; statuses that mention target validation refer to physical
 bench/vehicle validation, not missing target code.
 
+**Parity reference.** "Parity" means parity with the owner's three physical BACCAble
+V.3.2.4 dumps (C1, C2, BH; see `GOLDEN_REFERENCE_CONTRACT.md`), not with the current
+upstream BACCAble sources. Where ARX code cites upstream sources, that behavior is
+`CONFLICTING_EVIDENCE` until it is checked against the V.3.2.4 dumps. No status in
+this table is hardware or vehicle evidence.
+
 | Feature | Module | Status |
 |---|---|---|
 | Smart Start/Stop | `arx_start_stop` | Core parity |
@@ -36,17 +42,15 @@ bench/vehicle validation, not missing target code.
 | CAN sniffer | `arx_sniffer` | Portable parity incl. binary buffering/streaming; role-aware CDC target linked, including temporary BH/C2 MSC->CDC switching; physical validation pending |
 | ELM-compatible diagnostics | `arx_elm327` | AT interpreter, ISO-TP, CDC RX/TX and C1->C2/BH 19-byte relay are runtime-wired and host-tested; physical USB/CAN validation pending |
 | Dashboard/menu | `arx_dashboard` | Diesel 55-page reference order, 18-character value rendering, wheel/menu runtime and BH telematic scheduling implemented; vehicle replay/target validation pending |
+| Performance statistics | `arx_performance` | Core parity for 0-100 / 100-200 + best update |
+| Max Hold | `arx_max_hold` | Core parity |
+| Runtime configuration | `arx_config` | 32-slot migration + improved dual-slot CRC persistence model |
+| Diesel telemetry database | `arx_telemetry_db` | 55-page deployed/reference diesel contract implemented, including paired pages, 500 ms UDS polling, battery SoC (0x19BD) and native battery current (0x41A). The physical unit audited for RC5 identifies the installed reference firmware version used for the RC5 audit; physical vehicle validation remains pending |
 | Remote start | experimental | Excluded from stable profile |
 | Internal test-only functions | n/a | Excluded from stable profile |
 
 See `PARITY_AUDIT.md` for the parity-first rule.
 
-
 Detailed parity tracking: [`FUNCTION_AUDIT.md`](FUNCTION_AUDIT.md).
-
-| Performance statistics | `arx_performance` | Core parity for 0-100 / 100-200 + best update |
-| Max Hold | `arx_max_hold` | Core parity |
-| Runtime configuration | `arx_config` | 32-slot migration + improved dual-slot CRC persistence model |
-| Diesel telemetry database | `arx_telemetry_db` | 55-page deployed/reference diesel contract implemented, including paired pages, 500 ms UDS polling, battery SoC (0x19BD) and native battery current (0x41A). The physical unit audited for RC5 identifies the installed reference firmware version used for the RC5 audit; physical vehicle validation remains pending |
 
 Hardware target contract: [`TARGET_STM32F072.md`](TARGET_STM32F072.md).
