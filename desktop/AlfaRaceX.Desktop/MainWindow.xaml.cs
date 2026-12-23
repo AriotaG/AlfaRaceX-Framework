@@ -62,7 +62,13 @@ public partial class MainWindow : Window
         try
         {
             StartupLog.Write("CREATE_WEBVIEW2");
-            var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: DesktopPaths.WebView2);
+            // Diagnostic switch for the 0xC0000022 GPU-process failure seen on one PC
+            // (FUNCTIONAL_VALIDATION_2026-09-26): isolates GPU from profile/permission causes.
+            bool disableGpu = Environment.GetCommandLineArgs()
+                .Contains("--webview-disable-gpu", StringComparer.OrdinalIgnoreCase);
+            var options = new CoreWebView2EnvironmentOptions(disableGpu ? "--disable-gpu" : null);
+            StartupLog.Write(disableGpu ? "WEBVIEW2_GPU_DISABLED" : "WEBVIEW2_GPU_DEFAULT");
+            var environment = await CoreWebView2Environment.CreateAsync(null, DesktopPaths.WebView2, options);
             await Browser.EnsureCoreWebView2Async(environment);
             Browser.CoreWebView2.ProcessFailed += (_, failure) =>
                 _history.AddEvent("ERROR", "WEBVIEW2",
