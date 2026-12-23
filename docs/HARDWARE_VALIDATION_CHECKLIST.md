@@ -1,4 +1,8 @@
-# Hardware validation checklist for 1.0 (RC3 gate)
+# Hardware validation checklist for 1.0 (release-candidate gate)
+
+Applies to the current release candidate (1.0.0-rc5 and its successors); it was
+first written for RC3. Every image used for the first bench run must be built with
+`ARX_SAFE_BENCH_START=ON`.
 
 This checklist is the final gate between a software-complete release candidate and
 the first stable 1.0 release. It uses the existing board; no hardware replacement is
