@@ -113,13 +113,25 @@ jobs:
       - name: Installer matrix (WebView2 installed, reinstall, uninstall keeps user data)
         run: |
           $installRoot = Join-Path $env:RUNNER_TEMP "AlfaRaceX-Installed"
-          $exe = (Get-ChildItem $installRoot -Recurse -Filter "AlfaRaceX.exe" | Select-Object -First 1).FullName
+          Get-ChildItem $installRoot -Recurse -Filter "*.exe" | ForEach-Object { Write-Host "installed: $($_.FullName)" }
+          # The real application sits next to its wwwroot; a launcher stub may return at once.
+          $app = Get-ChildItem $installRoot -Recurse -Filter "AlfaRaceX.exe" |
+            Where-Object { Test-Path (Join-Path $_.DirectoryName "wwwroot\index.html") } | Select-Object -First 1
+          if (-not $app) { throw "Installed AlfaRaceX.exe with wwwroot not found." }
+          Write-Host "application exe: $($app.FullName)"
           # 1. Real WebView2 UI from the installed location, isolated profile.
+          #    Exit code alone is not evidence: the result file and screenshots are required.
           $uiRoot = Join-Path $env:RUNNER_TEMP "AlfaRaceX-Installed-UI-$([guid]::NewGuid().ToString('N'))"
-          $ui = Start-Process -FilePath $exe -ArgumentList @("--ui-smoke-test", "`"--smoke-root=$uiRoot`"") -WindowStyle Hidden -PassThru
+          $t0 = Get-Date
+          $ui = Start-Process -FilePath $app.FullName -ArgumentList @("--ui-smoke-test", "`"--smoke-root=$uiRoot`"") -WindowStyle Hidden -PassThru
           if (-not $ui.WaitForExit(120000)) { Stop-Process -Id $ui.Id -Force; throw "Installed WebView2 UI smoke timed out." }
-          if ($ui.ExitCode -ne 0) { throw "Installed WebView2 UI smoke failed with code $($ui.ExitCode)." }
-          Write-Host "PASS installed WebView2 UI smoke"
+          $elapsed = [int]((Get-Date) - $t0).TotalSeconds
+          $result = Join-Path $uiRoot "ui-smoke-result.txt"
+          if ($ui.ExitCode -ne 0) { if (Test-Path $result) { Get-Content $result }; throw "Installed WebView2 UI smoke failed with code $($ui.ExitCode)." }
+          if (-not (Test-Path $result) -or -not ((Get-Content $result -Raw).StartsWith("PASS:"))) { throw "Installed UI smoke left no PASS result file." }
+          $shots = @(Get-ChildItem $uiRoot -Filter "ui-*.png").Count
+          if ($shots -lt 7) { throw "Installed UI smoke produced $shots screenshots, expected at least 7." }
+          Write-Host "PASS installed WebView2 UI smoke ($elapsed s, $shots screenshots)"
           # User data lives outside the install folder; a backup marker must survive.
           $data = Join-Path $env:LOCALAPPDATA "AlfaRaceX\Desktop\Backups"
           New-Item -ItemType Directory -Force -Path $data | Out-Null
@@ -129,8 +141,7 @@ jobs:
           # 2. Reinstall over the existing installation.
           $re = Start-Process -FilePath ".\artifacts\AlfaRaceX-Setup.exe" -ArgumentList @("--silent","--installto",$installRoot) -Wait -PassThru
           if ($re.ExitCode -ne 0) { throw "Reinstall returned exit code $($re.ExitCode)." }
-          $exe = (Get-ChildItem $installRoot -Recurse -Filter "AlfaRaceX.exe" | Select-Object -First 1).FullName
-          $s = Start-Process -FilePath $exe -ArgumentList "--smoke-test" -Wait -PassThru
+          $s = Start-Process -FilePath $app.FullName -ArgumentList "--smoke-test" -Wait -PassThru
           if ($s.ExitCode -ne 0) { throw "Smoke after reinstall failed with code $($s.ExitCode)." }
           if ((Get-FileHash $marker -Algorithm SHA256).Hash -ne $markerHash) { throw "Reinstall changed user backup data." }
           Write-Host "PASS reinstall keeps app working and user data intact"
