@@ -1,5 +1,12 @@
 # AlfaRaceX - Sviluppo e verifica funzionale, 26 settembre 2026
 
+> **Nota 2026-12-23.** Documento storico, fermo ai primi 5 commit del branch. Stato
+> aggiornato in `STATUS_2026-12-18.md`: il branch ha 40 commit, 29 test C e 87 test .NET;
+> la CI remota è stata eseguita sull'head `9bebb4e7` (run 36413028167, 36413028126,
+> 36413028135, tutti success); il `--ui-smoke-test` WebView2 passa sul runner Windows
+> (run 51290660045 del 2026-12-23, stesso head).
+> La cartella `evidenze/` citata più sotto non è nel repository.
+
 Stato: IN PROGRESS. Cinque commit funzionali locali sul branch `audit/functional-validation-2026-09-26`, derivato dal main verificato `c7e6a11b2d96b43259b0de0e96ba427d56c6c257`. Fetch eseguito: origin/main coincide con la baseline. Nessun push, merge o rilascio. Il repository e la patch precedenti restano preservati. Installer non ricostruito.
 
 ## Modifiche e motivazione

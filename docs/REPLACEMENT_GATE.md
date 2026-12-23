@@ -24,9 +24,11 @@ below is green.
 | Complete ELM-compatible bridge | PASS — portable core + USB target linked; hardware USB validation pending |
 | WS2812 exact data path | PASS — renderer + PWM + TIM1/DMA target linked; hardware signal validation pending |
 | USB CDC target | PASS — STM32CubeF0 linked; hardware enumeration validation pending |
-| ARM cross-build C1 | PASS — RC3: 62,280 B Flash / 12,736 B RAM |
-| ARM cross-build C2 | PASS — RC3: 39,124 B Flash / 12,736 B RAM |
-| ARM cross-build BH | PASS — RC3: 38,600 B Flash / 12,736 B RAM |
+| ARM cross-build C1 | PASS — candidate 9bebb4e7: 74,724 B Flash / 15,648 B RAM (RAM includes 1,536 B heap+stack reserve; 736 B headroom) |
+| ARM cross-build C2 | PASS — candidate 9bebb4e7: 45,064 B Flash / 13,760 B RAM |
+| ARM cross-build BH | PASS — candidate 9bebb4e7: 44,680 B Flash / 13,760 B RAM |
+| Reproducible firmware build (STM32CubeF0 pinned to bba36fd0) | PASS from branch work/fase1-consolidamento-2026-12-23; unpinned builds of 9bebb4e7 fail since the CubeF0 USB middleware change |
+| C1 worst-case stack depth within the 1 KiB reserve | NEEDS_HARDWARE_TEST (compiler frames only) |
 | Bench test on existing hardware, no modification | PENDING |
 | Passive in-vehicle validation | PENDING |
 | Controlled active-feature validation | PENDING |
