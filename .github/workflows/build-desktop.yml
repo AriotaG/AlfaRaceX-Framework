@@ -105,10 +105,15 @@ jobs:
           if (Test-Path $installRoot) { Remove-Item $installRoot -Recurse -Force }
           $setupProc = Start-Process -FilePath ".\artifacts\AlfaRaceX-Setup.exe" -ArgumentList @("--silent","--installto",$installRoot) -Wait -PassThru
           if ($setupProc.ExitCode -ne 0) { throw "Installer returned exit code $($setupProc.ExitCode)." }
-          $exe = Get-ChildItem $installRoot -Recurse -Filter "AlfaRaceX.exe" | Select-Object -First 1
-          if (-not $exe) { throw "Installed AlfaRaceX.exe not found." }
-          $smokeProc = Start-Process -FilePath $exe.FullName -ArgumentList "--smoke-test" -Wait -PassThru
+          # The install root also holds a Velopack launcher named AlfaRaceX.exe; test the application.
+          $exe = Get-ChildItem $installRoot -Recurse -Filter "AlfaRaceX.exe" |
+            Where-Object { Test-Path (Join-Path $_.DirectoryName "wwwroot\index.html") } | Select-Object -First 1
+          if (-not $exe) { throw "Installed AlfaRaceX.exe with wwwroot not found." }
+          $probeRoot = Join-Path $env:RUNNER_TEMP "AlfaRaceX-Installed-Smoke-$([guid]::NewGuid().ToString('N'))"
+          $smokeProc = Start-Process -FilePath $exe.FullName -ArgumentList @("--smoke-test", "`"--smoke-root=$probeRoot`"") -Wait -PassThru
           if ($smokeProc.ExitCode -ne 0) { throw "Installed executable smoke test failed with code $($smokeProc.ExitCode)." }
+          if (-not (Test-Path (Join-Path $probeRoot "alfaracex.db"))) { throw "Installed smoke test left no database: application not exercised." }
+          Write-Host "PASS installed smoke: $($exe.FullName)"
 
       - name: Installer matrix (WebView2 installed, reinstall, uninstall keeps user data)
         run: |
