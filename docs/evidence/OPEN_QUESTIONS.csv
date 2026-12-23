@@ -1,0 +1,31 @@
+id,question,status,evidence_class,blocks,how_to_close,origin
+Q01,(text held only in the Project Memory),NOT_RECONSTRUCTED,,,provide Project Memory Rev. 0.3,Project Memory
+Q02,Physical Flash size of each module (C8T6 64 KiB label vs 131072-byte DFU backups vs 96 KiB C1 linker),OPEN,NEEDS_HARDWARE_TEST,persistent pages above 64 KiB; backup size; storage address guard,H02: read the flash-size register and descriptors on C1/C2/BH,Project Memory (cited in operating prompt)
+Q03,(text held only in the Project Memory),NOT_RECONSTRUCTED,,,provide Project Memory Rev. 0.3,Project Memory
+Q04,(text held only in the Project Memory),NOT_RECONSTRUCTED,,,provide Project Memory Rev. 0.3,Project Memory
+Q05,(text held only in the Project Memory),NOT_RECONSTRUCTED,,,provide Project Memory Rev. 0.3,Project Memory
+Q06,(text held only in the Project Memory),NOT_RECONSTRUCTED,,,provide Project Memory Rev. 0.3,Project Memory
+Q07,(text held only in the Project Memory),NOT_RECONSTRUCTED,,,provide Project Memory Rev. 0.3,Project Memory
+Q08,(text held only in the Project Memory),NOT_RECONSTRUCTED,,,provide Project Memory Rev. 0.3,Project Memory
+Q09,(text held only in the Project Memory),NOT_RECONSTRUCTED,,,provide Project Memory Rev. 0.3,Project Memory
+Q10,(text held only in the Project Memory),NOT_RECONSTRUCTED,,,provide Project Memory Rev. 0.3,Project Memory
+Q11,(text held only in the Project Memory),NOT_RECONSTRUCTED,,,provide Project Memory Rev. 0.3,Project Memory
+Q12,(text held only in the Project Memory),NOT_RECONSTRUCTED,,,provide Project Memory Rev. 0.3,Project Memory
+Q13,(text held only in the Project Memory),NOT_RECONSTRUCTED,,,provide Project Memory Rev. 0.3,Project Memory
+QN01,Where are Project Memory Rev. 0.3 / Registro Fonti / Stato Assimilato?,OPEN,,reconstruction of Q01-Q13 and H01-H07,owner provides the documents,STATUS_2026-12-18
+QN02,STM32CubeF0 pin: keep bba36fd0 or move to a tagged release?,DECIDED_PROVISIONALLY (bba36fd0 pinned),CONFIRMED_BY_SOFTWARE_TEST,reproducible images,owner decision; moving the pin needs USB code change and new hardware validation,STATUS_2026-12-18
+QN03,.NET SDK selection,CLOSED (global.json 8.0.x latestFeature + explicit Split argument),CONFIRMED_BY_SOFTWARE_TEST,,,STATUS_2026-12-18
+QN04,Where is the evidenze/ folder cited by FUNCTIONAL_VALIDATION_2026-09-26?,OPEN,,audit trail,owner provides location (kept outside the repository if private),STATUS_2026-12-18
+QN05,May AlfaRaceX_BACCAble_Rapporto_Tecnico.md (Drive 2026-10-12) be used as a source?,OPEN,,,owner decision,STATUS_2026-12-18
+QN06,Park mirror timings: 1800/1200 ms (main) vs 2500/500 ms (candidate citing upstream globalVariables.h),OPEN,CONFLICTING_EVIDENCE,F22 parity,compare with V.3.2.4 C1 dump or bench capture with original firmware,Phase 1 review
+QN07,Comfort windows: action on each live 0x1EF RF frame (candidate) vs periodic rebuild from template (main),OPEN,CONFLICTING_EVIDENCE,F15 parity,compare with V.3.2.4 dump or capture,Phase 1 review
+QN08,PedalRaceX Kids mode: one A-min map request on entry and 400 rpm engine gate (candidate citing upstream),OPEN,CONFLICTING_EVIDENCE,F04 parity,compare with V.3.2.4 dump and pedal UART capture,Phase 1 review
+QN09,Page 0x0801E000 (ARX log snapshot): what does each V.3.2.4 dump hold there and where does the C2/BH legacy FAT at 0x08010000 end?,OPEN,NEEDS_HARDWARE_TEST,F36; golden data preservation,read the private dumps locally (no upload) and report only page hashes/emptiness,Phase 1 review
+QN10,Seat-belt alarm request has no runtime caller: intended (feature inert) or missing integration?,OPEN,CONFIRMED_FROM_SOURCE_CODE,F10,owner decision,Phase 1 review
+QN11,Park mirror gives up a pending restore after 17.5 s without sending: acceptable?,OPEN,CONFIRMED_FROM_SOURCE_CODE,F22 safety (mirror left tilted),owner decision; if not acceptable add retry/alert,Phase 1 review
+QN12,C1 worst-case stack depth vs 1 KiB reserve (736 B static RAM headroom left),OPEN,NEEDS_HARDWARE_TEST,C1 stability,stack painting/high-water measurement on bench and in soak,Phase 1 review
+QN13,Ingress queue of 16 events under full 500 kbit/s load: losses?,OPEN,NEEDS_HARDWARE_TEST,CAN/interchip reliability,read rejected[] counters during bench stress and soak,Phase 1 review
+QN14,AT@PRX accepts pedal changes with engine off even if speed is unknown or non-zero: acceptable?,OPEN,CONFIRMED_FROM_SOURCE_CODE,F04 safety,owner decision,Phase 1 review
+QN15,OBD/UDS DIDs from public Giulia sources (DPF monitor/GiuliaTFT/Danardi) on Stelvio MY20 2.2 JTDm,OPEN,UNVERIFIED,Desktop telemetry,read-only vehicle check against diagnostic tool,Phase 1 review
+QN16,Clean/erased defaults now disable immobilizer guard / Smart Start-Stop / clear-faults (golden compile-time defaults had them on): accept as ARX deviation?,OPEN,CONFIRMED_FROM_SOURCE_CODE,default-profile parity,owner decision,Phase 1 review
+QN17,ARX_SAFE_BENCH_START does not force elm327_enabled / sniffer_enabled / led_strip_enabled off: should the bench profile disable the ELM bridge?,OPEN,CONFIRMED_FROM_SOURCE_CODE,P0-3,owner decision (Phase 2),Phase 1 review

@@ -1,0 +1,39 @@
+id,function,module,evidence_class,risk,vehicle_action,state_with_ARX_SAFE_BENCH_START,required_test,notes
+F01,Smart Start/Stop,arx_start_stop,CONFIRMED_BY_SOFTWARE_TEST,HIGH,transforms 0x4B1 button frame,disabled,BENCH + VEH-ACTIVE (stationary),engine start/stop path; restore = stop transforming
+F02,Shift indicator,arx_dynamic_shift,CONFIRMED_BY_SOFTWARE_TEST,LOW,IPC display frame 0x2ED,disabled,BENCH + VEH-PASSIVE replay + VEH-ACTIVE,display only
+F03,Dynamic shift display experiment,arx_dynamic_shift,UNVERIFIED,LOW,none (not consumed by runtime),disabled (experimental),excluded,MY20 IPC display gate not identified
+F04,PedalRaceX (pedal controller),arx_pedal_controller,CONFLICTING_EVIDENCE,MEDIUM,external pedal UART map packets,disabled; runtime AT@PRX can enable,BENCH (H04-like UART capture) + VEH-ACTIVE (stationary),candidate follows upstream (A-min map first in Kids; 400 rpm gate) - verify against V.3.2.4 dump; restore = Bypass map
+F05,DPF regeneration alert,arx_dpf_alert,CONFIRMED_BY_SOFTWARE_TEST,LOW,IPC visual overlay,disabled,VEH-PASSIVE replay + VEH-ACTIVE,
+F06,CAN route-message service,arx_router,CONFIRMED_BY_SOFTWARE_TEST,MEDIUM,UDS request 0x18DABAF1,disabled,BENCH + VEH-ACTIVE (stationary),active diagnostics
+F07,DYNO,arx_dyno,CONFIRMED_BY_SOFTWARE_TEST,HIGH,UDS session + toggle write,disabled,BENCH + VEH-ACTIVE (stationary/closed area),ABS/ESC related; restore path to verify
+F08,Q4/AWD control,arx_awd,CONFIRMED_BY_SOFTWARE_TEST,HIGH,UDS IO control 30 ms hold,disabled,BENCH + VEH-ACTIVE (closed area),restore = ReturnControl/reset sequence
+F09,Front brake override / launch,arx_brake_override,CONFIRMED_BY_SOFTWARE_TEST,HIGH,UDS IO control + ReturnControl,disabled,BENCH + VEH-ACTIVE (closed area),brakes; one-shot ReturnControl
+F10,Seat-belt alarm config,arx_seatbelt,CONFIRMED_FROM_SOURCE_CODE,HIGH,UDS IO DID 0x55A0 (not reachable from runtime),not reachable,code review,arx_seatbelt_request has no runtime caller; menu toggle only changes stored value
+F11,DTC read,arx_faults,CONFIRMED_BY_SOFTWARE_TEST,MEDIUM,UDS 0x19 02 FF,disabled,BENCH + VEH-ACTIVE (stationary),
+F12,DTC clear,arx_faults,CONFIRMED_BY_SOFTWARE_TEST,HIGH,UDS 0x14 FFFFFF per bus,disabled,BENCH + VEH-ACTIVE (stationary),erases fault memory; irreversible
+F13,Odometer blink mask,arx_odometer,CONFIRMED_BY_SOFTWARE_TEST,LOW,BH 0x356 bit transform,disabled,VEH-PASSIVE replay + VEH-ACTIVE,
+F14,QV exhaust flap,arx_qv_exhaust,CONFIRMED_BY_SOFTWARE_TEST,MEDIUM,UDS IO control + ReturnControl,disabled,BENCH + VEH-ACTIVE (stationary),QV feature; applicability to Stelvio 2.2 JTDm UNVERIFIED
+F15,Comfort windows,arx_windows,CONFLICTING_EVIDENCE,MEDIUM,0x1EF RF frame rebuild,disabled,BENCH + VEH-ACTIVE (stationary),candidate moved action to live RF frame per upstream - verify against V.3.2.4 dump
+F16,ACC virtual pad,arx_acc,CONFIRMED_BY_SOFTWARE_TEST,HIGH,steering pad frame counter+CRC,disabled,BENCH + VEH-ACTIVE (closed area),
+F17,HAS virtual pad,arx_acc,CONFIRMED_BY_SOFTWARE_TEST,HIGH,five-frame virtual press,disabled,BENCH + VEH-ACTIVE (closed area),
+F18,ACC autostart,arx_acc,CONFIRMED_BY_SOFTWARE_TEST,HIGH,RES / gentle-up burst,disabled,BENCH + VEH-ACTIVE (closed area),
+F19,Front park mute,arx_park_mute,CONFIRMED_BY_SOFTWARE_TEST,MEDIUM,PDC push/release,disabled,VEH-ACTIVE (stationary),
+F20,Race display mask,arx_drive_style,CONFIRMED_BY_SOFTWARE_TEST,MEDIUM,0x384/0x46C/0x4AF transforms,disabled,VEH-PASSIVE replay + VEH-ACTIVE,
+F21,ESC/TC drive-style customizer,arx_drive_style,CONFIRMED_BY_SOFTWARE_TEST,HIGH,0x384/0x4AF/0x5A8/0x46C/0x25A transforms,disabled,BENCH + VEH-ACTIVE (closed area),stability control
+F22,Park mirror,arx_park_mirror,CONFLICTING_EVIDENCE,MEDIUM,0x5A8 mirror command,disabled,VEH-ACTIVE (stationary),timings 1800/1200 ms -> 2500/500 ms per upstream; restore request dropped after 17.5 s
+F23,Diagnostic intrusion guard (immobilizer),arx_immobilizer,CONFIRMED_BY_SOFTWARE_TEST,HIGH,scheduled frames,disabled,BENCH + VEH-ACTIVE (stationary),clean default changed true -> false by candidate
+F24,Generic CAN router,arx_router,CONFIRMED_BY_SOFTWARE_TEST,LOW,rule engine,n/a,BENCH,
+F25,Runtime config / persistence,arx_config + arx_storage,CONFIRMED_BY_SOFTWARE_TEST,MEDIUM,writes 0x0801E800/F000/F800,n/a,H02 + H03 (read/write on bench),depends on Q02 Flash size
+F26,TX queue,arx_can,CONFIRMED_BY_SOFTWARE_TEST,LOW,none,n/a,BENCH stress,
+F27,CAN sniffer,arx_sniffer,CONFIRMED_BY_SOFTWARE_TEST,LOW,receive-only stream to USB,NOT forced off (stored value kept),H05,
+F28,ELM-compatible interface,arx_elm327,CONFIRMED_BY_SOFTWARE_TEST,HIGH,host-driven arbitrary CAN/UDS frames,NOT forced off (stored value kept),H05 + VEH stationary,bench start does not disable it - see QN17
+F29,Dashboard menu,arx_menu/arx_dashboard,CONFIRMED_BY_SOFTWARE_TEST,LOW,BH text frames to IPC,active,H06 + VEH-PASSIVE,
+F30,Telemetry/UDS 55-page diesel set,arx_telemetry_db,CONFIRMED_BY_SOFTWARE_TEST,MEDIUM,UDS polling 500 ms on active page,polling off (diagnostics_enabled=false),VEH-PASSIVE then stationary,SoC 0x19BD and current 0x41A to confirm on vehicle
+F31,LED strip,arx_led_strip,CONFIRMED_BY_SOFTWARE_TEST,LOW,WS2812 output only,NOT forced off (stored value kept),BENCH signal capture,
+F32,Flash/settings legacy layout,arx_storage,CONFIRMED_BY_SOFTWARE_TEST,MEDIUM,flash writes,n/a,H02 + H03,
+F33,Low-consume/wakeup,arx_power,CONFIRMED_BY_SOFTWARE_TEST,MEDIUM,PA4/PA5 transceiver/reset control,active on C1,BENCH + SOAK,
+F34,Inter-controller link,arx_interchip/arx_link,CONFIRMED_BY_SOFTWARE_TEST,MEDIUM,19-byte USART2 frames,active,H04,validator stricter but wire format unchanged
+F35,Statistics / max-hold,arx_performance/arx_max_hold,CONFIRMED_BY_SOFTWARE_TEST,LOW,flash stats page,active,VEH-PASSIVE,
+F36,Save log to flash,arx_stm32f072_log,CONFIRMED_FROM_SOURCE_CODE,MEDIUM,erases/writes 0x0801E000,active,H02 + H03,page not in documented persistent map - see QN09
+F37,Remote start,experimental,UNVERIFIED,HIGH,none,excluded,excluded,reference implementation incomplete
+F38,Fuel-pump force test,experimental,UNVERIFIED,HIGH,none,excluded,excluded,test-only path
