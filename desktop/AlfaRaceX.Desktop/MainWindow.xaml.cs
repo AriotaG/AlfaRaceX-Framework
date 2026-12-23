@@ -289,7 +289,8 @@ public partial class MainWindow : Window
                     label = t.Label,
                     portHint = t.PortHint,
                     sha256 = t.Sha256,
-                    prepared = _prepared.ContainsKey(t.Id)
+                    prepared = _prepared.ContainsKey(t.Id),
+                    installed = _history.GetInstalledFirmware(t.Id)
                 })
             });
             await SendDashboardAsync();
@@ -334,10 +335,21 @@ public partial class MainWindow : Window
                 Post("operationProgress", new { kind = "flash", role, message = p.Message, progress = p.Progress }));
 
             Log("INFO", "FLASH", $"Avvio programmazione {role} firmware {_manifest?.Version}.");
-            await _updates.FlashAsync(firmware, progress, msg => Log("INFO", "DFU", msg), ct, DesktopPaths.Backups, CatalogSafetyBackup, ConfirmDfuTarget,
-                BuildRoleSignatures(), ConfirmRoleOverride);
-            Log("INFO", "FLASH", $"Programmazione {role} completata e verificata.");
-            Post("operationComplete", new { kind = "flash", role, message = $"{role} programmato e verificato." });
+            string version = _manifest?.Version ?? "?";
+            FlashOutcome outcome = await _updates.FlashAsync(firmware, progress, msg => Log("INFO", "DFU", msg), ct,
+                DesktopPaths.Backups, CatalogSafetyBackup, ConfirmDfuTarget, BuildRoleSignatures(), ConfirmRoleOverride, version);
+            _history.SetInstalledFirmware(role, version, outcome.Boot.ToString(), DateTime.UtcNow);
+            if (outcome.BootConfirmed)
+            {
+                Log("INFO", "FLASH", outcome.Detail);
+                Post("operationComplete", new { kind = "flash", role, message = $"{role} V.{outcome.ReadVersion} installato e avviato." });
+            }
+            else
+            {
+                Log("WARN", "FLASH", outcome.Detail);
+                Post("operationWarning", new { kind = "flash", role, message = outcome.Detail });
+            }
+            await SendManifestAsync(force: false); // refresh the installed line, keep prepared images
         });
     }
 

@@ -138,8 +138,8 @@ internal static class DfuWorkflowTests
                 new InlineProgress<(string Message, int Progress)>(reports.Add), _ => { }, default,
                 Path.Combine(root, "ordered-flash"), confirmTarget: (_, _) => true,
                 roleSignatures: Known(firmware.Target.Id, session.Original)).GetAwaiter().GetResult();
-            Check(reports.Select(x => x.Progress).SequenceEqual(new[] { 0, 25, 100, 100 }));
-            Check(reports.Last().Message.EndsWith("completato."));
+            Check(reports.Select(x => x.Progress).SequenceEqual(new[] { 0, 25, 100, 100, 100 }));
+            Check(reports.Last().Message.EndsWith("avvio da confermare.") && !reports.Any(r => r.Message.Contains("completato")));
         });
         // P0-1: role identification from the installed image, after the verified backup and before any erase.
         string other = firmware.Target.Id == "BH" ? "C2" : "BH";
@@ -260,6 +260,53 @@ internal static class DfuWorkflowTests
             Check(saved is not null && File.ReadAllBytes(saved.BinPath).SequenceEqual(s.Original));
             Check(s.Events.SequenceEqual(new[] { "read", "flash", "dispose" }));
         });
+        // P1-3: a verified write is reported as started only when the module is observed.
+        DateTime clock = new(2026, 1, 1);
+        FlashOutcome FlashObserved(Session s, IBootProbe? probe, string? version = "1.0.0-test") =>
+            new UpdateCoordinator(() => s, probe, () => clock, (d, _) => clock += d)
+                .FlashAsync(firmware, progress, _ => { }, default, Path.Combine(root, "boot-" + Guid.NewGuid().ToString("N")),
+                    null, (_, _) => true, Known(firmware.Target.Id, s.Original), null, version).GetAwaiter().GetResult();
+        test("boot confirmed only when the role volume reports the expected version", () => {
+            var probe = new Probe(new BootObservation(true, null), new BootObservation(false, null),
+                new BootObservation(false, "ALFARACEX V.1.0.0-test\r\n"));
+            var outcome = FlashObserved(new Session(), probe);
+            Check(outcome.Boot == BootState.Confirmed && outcome.ReadVersion == "1.0.0-test" && probe.Roles.All(r => r == firmware.Target.Id));
+        });
+        test("DFU gone without ARX volume is not a confirmed boot", () => {
+            var outcome = FlashObserved(new Session(), new Probe(new BootObservation(false, null)));
+            Check(outcome.Boot == BootState.DfuExitedOnly && !outcome.BootConfirmed && outcome.Detail.Contains("non confermato"));
+        });
+        test("device still in DFU after timeout is not confirmed", () => {
+            var probe = new Probe(new BootObservation(true, null));
+            DateTime start = clock;
+            var outcome = FlashObserved(new Session(), probe);
+            Check(outcome.Boot == BootState.NotConfirmed && clock - start >= BootConfirmation.DefaultTimeout);
+            Check(probe.Calls >= 2 && probe.Paths.All(p => p == "test-only-dfu-session"));
+        });
+        test("other version on the role volume is reported as mismatch", () => {
+            var outcome = FlashObserved(new Session(), new Probe(new BootObservation(false, "ALFARACEX V.1.0.0-rc4\r\n")));
+            Check(outcome.Boot == BootState.VersionMismatch && outcome.ReadVersion == "1.0.0-rc4");
+        });
+        test("unanswered DFU leave is reported and still probed", () => {
+            var s = new Session { LeaveError = true };
+            var outcome = FlashObserved(s, new Probe(new BootObservation(true, null)));
+            Check(outcome.Boot == BootState.NotConfirmed && outcome.Detail.Contains("senza risposta"));
+            Check(s.Events.SequenceEqual(new[] { "read", "flash", "leave", "dispose" }));
+        });
+        test("probe errors count as not observed, never as success", () => {
+            var outcome = FlashObserved(new Session(), new Probe(throwing: true));
+            Check(outcome.Boot == BootState.NotConfirmed);
+        });
+        test("version parser accepts only the firmware VERSION.TXT format", () => {
+            Check(BootConfirmation.ParseVersion("ALFARACEX V.1.0.0-rc5\r\n") == "1.0.0-rc5");
+            Check(BootConfirmation.ParseVersion("ALFARACEX V.") is null && BootConfirmation.ParseVersion("BACCABLE V.3.2.4") is null);
+            Check(BootConfirmation.ParseVersion(null) is null);
+        });
+        test("device handle is closed before the boot probe runs", () => {
+            var s = new Session(); bool closedFirst = false;
+            FlashObserved(s, new Probe(new BootObservation(false, null)) { OnObserve = () => closedFirst = s.Events.Last() == "dispose" });
+            Check(closedFirst);
+        });
         test("golden references sign only catalogued images with matching hash and role", () => {
             string dir = Path.Combine(root, "golden"); Directory.CreateDirectory(dir);
             byte[] c1 = Enumerable.Repeat((byte)0x11, BackupRestoreService.FlashSize).ToArray();
@@ -289,6 +336,7 @@ internal static class DfuWorkflowTests
         public readonly byte[] Original = Enumerable.Repeat((byte)0xA5, BackupRestoreService.FlashSize).ToArray();
         public bool ReadError { get; init; }
         public bool WriteError { get; init; }
+        public bool LeaveError { get; init; }
         public byte[] ReadMemory(uint address, int length, IProgress<int>? progress, CancellationToken ct, Action<int>? bytesRead = null)
         {
             Events.Add("read");
@@ -309,7 +357,29 @@ internal static class DfuWorkflowTests
             Events.Add("restore");
             if (WriteError) throw new IOException("test write failure");
         }
-        public void Leave(uint address) => Events.Add("leave");
+        public void Leave(uint address)
+        {
+            Events.Add("leave");
+            if (LeaveError) throw new IOException("test leave failure");
+        }
         public void Dispose() => Events.Add("dispose");
+    }
+
+    // Returns the scripted observations in order, then repeats the last one.
+    private sealed class Probe(params BootObservation[] script) : IBootProbe
+    {
+        private readonly bool _throwing;
+        public Probe(bool throwing) : this() => _throwing = throwing;
+        public int Calls { get; private set; }
+        public List<string> Roles { get; } = [];
+        public List<string> Paths { get; } = [];
+        public Action? OnObserve { get; init; }
+        public BootObservation Observe(string role, string dfuDevicePath)
+        {
+            OnObserve?.Invoke();
+            Roles.Add(role); Paths.Add(dfuDevicePath);
+            if (_throwing) { Calls++; throw new IOException("test probe failure"); }
+            return script[Math.Min(Calls++, script.Length - 1)];
+        }
     }
 }

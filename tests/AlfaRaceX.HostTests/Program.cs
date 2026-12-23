@@ -176,6 +176,18 @@ try
         var reopened = new AlfaRaceX.Desktop.HistoryRepository(AlfaRaceX.Desktop.DesktopPaths.Database);
         if (reopened.GetSetting("test'key") != "persisted' 123") throw new Exception("Setting lost");
     });
+    Test("installed firmware is per role, survives reopen and is unknown until written", () => {
+        if (history.GetInstalledFirmware("C2") is not null) throw new Exception("Installed version invented");
+        history.SetInstalledFirmware("C2", "1.0.0-test", "DfuExitedOnly", new DateTime(2026, 12, 23, 10, 0, 0, DateTimeKind.Utc));
+        var reopened = new AlfaRaceX.Desktop.HistoryRepository(AlfaRaceX.Desktop.DesktopPaths.Database);
+        var i = reopened.GetInstalledFirmware("C2");
+        if (i is null || i.Version != "1.0.0-test" || i.BootState != "DfuExitedOnly" || !i.WrittenUtc.StartsWith("2026-12-23T10:00:00"))
+            throw new Exception("Installed record lost");
+        if (reopened.GetInstalledFirmware("C1") is not null || reopened.GetInstalledFirmware("BH") is not null)
+            throw new Exception("Installed record leaked to another role");
+        reopened.SetSetting("Installed.BH", "{not json");
+        if (reopened.GetInstalledFirmware("BH") is not null) throw new Exception("Corrupt record not treated as unknown");
+    });
     Test("interrupted operation recovered once", () => {
         history.BeginOperation("FLASH");
         var reopened = new AlfaRaceX.Desktop.HistoryRepository(AlfaRaceX.Desktop.DesktopPaths.Database);

@@ -1031,6 +1031,7 @@ internal sealed class MainForm : Form
 
         try
         {
+            var unconfirmed = new HashSet<string>(StringComparer.Ordinal);
             for (int index = 0; index < _prepared.Count; index++)
             {
                 PreparedFirmware firmware = _prepared[index];
@@ -1067,42 +1068,53 @@ internal sealed class MainForm : Form
                     SetProgressMessage(x.Message, overall);
                 });
 
-                await _coordinator.FlashAsync(
+                FlashOutcome outcome = await _coordinator.FlashAsync(
                     firmware,
                     progress,
                     m => Log(m),
                     _cts.Token, confirmTarget: ConfirmDfuTarget,
-                    roleSignatures: BuildRoleSignatures(), confirmOverride: ConfirmRoleOverride);
+                    roleSignatures: BuildRoleSignatures(), confirmOverride: ConfirmRoleOverride,
+                    expectedVersion: _manifest.Version);
 
-                SetModuleInstalled(
-                    firmware.Target.Id,
-                    _manifest.Version);
-                Log($"{firmware.Target.Label}: completato.");
+                if (outcome.BootConfirmed)
+                {
+                    SetModuleInstalled(firmware.Target.Id, outcome.ReadVersion ?? _manifest.Version);
+                    unconfirmed.Remove(firmware.Target.Id);
+                }
+                else
+                {
+                    SetModuleState(firmware.Target.Id, "Scritto, avvio da confermare", ArxTheme.Amber);
+                    unconfirmed.Add(firmware.Target.Id);
+                }
+                Log($"{firmware.Target.Label}: {outcome.Detail}");
 
                 MessageBox.Show(
                     this,
-                    $"{firmware.Target.Label} completato e verificato.\n\n" +
+                    $"{outcome.Detail}\n\n" +
                     "Scollega il cavo prima di passare al modulo successivo.",
                     "AlfaRaceX",
                     MessageBoxButtons.OK,
-                    MessageBoxIcon.Information);
+                    outcome.BootConfirmed ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
             }
 
             _dashboardSteps.Step = 5;
             _dashboardSteps.ProgressValue = 100;
             _updateSteps.Step = 5;
             _updateSteps.ProgressValue = 100;
-            _updatePageStatus.Text =
-                $"AlfaRaceX {_manifest.Version} installato e verificato sui tre moduli.";
+            _updatePageStatus.Text = unconfirmed.Count == 0
+                ? $"AlfaRaceX {_manifest.Version} installato e avviato sui tre moduli."
+                : $"AlfaRaceX {_manifest.Version} scritto e verificato; avvio da confermare: {string.Join(", ", unconfirmed)}.";
 
-            Log($"AlfaRaceX {_manifest.Version}: aggiornamento completo.");
+            Log(unconfirmed.Count == 0
+                ? $"AlfaRaceX {_manifest.Version}: aggiornamento completo, avvii confermati."
+                : $"AlfaRaceX {_manifest.Version}: scrittura completa; avvio non confermato per {string.Join(", ", unconfirmed)}.");
 
             MessageBox.Show(
                 this,
-                $"AlfaRaceX {_manifest.Version} installato e verificato sui tre moduli.",
+                _updatePageStatus.Text,
                 "AlfaRaceX",
                 MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
+                unconfirmed.Count == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         }
         catch (OperationCanceledException)
         {
