@@ -1071,7 +1071,8 @@ internal sealed class MainForm : Form
                     firmware,
                     progress,
                     m => Log(m),
-                    _cts.Token, confirmTarget: ConfirmDfuTarget);
+                    _cts.Token, confirmTarget: ConfirmDfuTarget,
+                    roleSignatures: BuildRoleSignatures(), confirmOverride: ConfirmRoleOverride);
 
                 SetModuleInstalled(
                     firmware.Target.Id,
@@ -1203,6 +1204,26 @@ internal sealed class MainForm : Form
         }
     }
 
+    // The legacy updater knows only the ARX images of the SHA-256 verified package.
+    private IReadOnlyList<RoleSignature> BuildRoleSignatures() =>
+        (_prepared ?? []).Select(p => (RoleSignature)new HexRoleSignature(p.Target.Id, $"ARX {_manifest?.Version}", p.Image)).ToList();
+
+    private bool ConfirmRoleOverride(RoleIdentification identification, BackupResult backup)
+    {
+        if (InvokeRequired)
+            return (bool)Invoke(new Func<bool>(() => ConfirmRoleOverride(identification, backup)));
+        return MessageBox.Show(this,
+            $"Il contenuto del modulo non è stato riconosciuto ({identification.Describe()}).\n\n" +
+            $"Backup preventivo verificato:\n{backup.BinPath}\nSHA-256 {backup.Sha256}\n\n" +
+            "Proseguire solo se il modulo collegato è certamente quello scelto. Continuare?",
+            "Ruolo non verificato", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes &&
+            MessageBox.Show(this,
+            "Seconda conferma: la scrittura cancellerà le pagine del firmware di un modulo non identificato. Confermi?",
+            "Conferma definitiva", MessageBoxButtons.YesNo, MessageBoxIcon.Stop,
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+    }
+
     private bool ConfirmDfuTarget(string role, string devicePath)
     {
         if (InvokeRequired)
@@ -1281,7 +1302,8 @@ internal sealed class MainForm : Form
                 path,
                 progress,
                 m => Log(m),
-                _cts.Token, confirmTarget: ConfirmDfuTarget);
+                _cts.Token, confirmTarget: ConfirmDfuTarget,
+                roleSignatures: BuildRoleSignatures(), confirmOverride: ConfirmRoleOverride);
 
             _restoreResult.Text = $"Ripristino {role} completato e verificato.";
             Log($"Ripristino {role} completato e verificato.");

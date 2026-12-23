@@ -7,9 +7,13 @@ internal static class DfuWorkflowTests
     {
         var progress = new Progress<(string Message, int Progress)>();
         void Check(bool value) { if (!value) throw new Exception("Unsafe DFU workflow ordering"); }
+        // Reference signature of the fake session image for a role (test-only, not a golden value).
+        RoleSignature[] Known(string role, byte[] image) =>
+            [new RegionRoleSignature(role, "test reference", RoleIdentifier.ApplicationSha256(role, image))];
         void Flash(Session session, string folder, Action<BackupResult>? saved = null, CancellationToken ct = default) =>
             new UpdateCoordinator(() => session).FlashAsync(firmware, progress, _ => { }, ct, folder, saved,
-                (role, path) => role == firmware.Target.Id && path == session.DevicePath).GetAwaiter().GetResult();
+                (role, path) => role == firmware.Target.Id && path == session.DevicePath,
+                Known(firmware.Target.Id, session.Original)).GetAwaiter().GetResult();
         void Reject<T>(Action action) where T : Exception
         {
             try { action(); }
@@ -77,7 +81,7 @@ internal static class DfuWorkflowTests
             service.RestoreAsync("BH", backup.BinPath, progress, _ => { }, default, backup.Sha256,
                 Path.Combine(root, "pre-restore"), saved => {
                     Check(File.ReadAllBytes(saved.BinPath).SequenceEqual(session.Original)); session.Events.Add("catalog");
-                }, (role, path) => role == "BH" && path == session.DevicePath).GetAwaiter().GetResult();
+                }, (role, path) => role == "BH" && path == session.DevicePath, Known("BH", session.Original)).GetAwaiter().GetResult();
             Check(opens == 1 && session.Events.SequenceEqual(new[] { "read", "catalog", "restore", "leave", "dispose" }));
         });
         test("raw restore without registered hash or metadata is rejected", () => {
@@ -124,9 +128,96 @@ internal static class DfuWorkflowTests
             var reports = new List<(string Message, int Progress)>();
             new UpdateCoordinator(() => session).FlashAsync(firmware,
                 new InlineProgress<(string Message, int Progress)>(reports.Add), _ => { }, default,
-                Path.Combine(root, "ordered-flash"), confirmTarget: (_, _) => true).GetAwaiter().GetResult();
+                Path.Combine(root, "ordered-flash"), confirmTarget: (_, _) => true,
+                roleSignatures: Known(firmware.Target.Id, session.Original)).GetAwaiter().GetResult();
             Check(reports.Select(x => x.Progress).SequenceEqual(new[] { 0, 25, 100, 100 }));
             Check(reports.Last().Message.EndsWith("completato."));
+        });
+        // P0-1: role identification from the installed image, after the verified backup and before any erase.
+        string other = firmware.Target.Id == "BH" ? "C2" : "BH";
+        Task FlashWith(Session s, string folder, IReadOnlyList<RoleSignature>? sigs,
+            Func<RoleIdentification, BackupResult, bool>? overrideOk = null) =>
+            new UpdateCoordinator(() => s).FlashAsync(firmware, progress, _ => { }, default, folder, null,
+                (_, _) => true, sigs, overrideOk);
+        test("image recognized as another role refuses flash after backup, even with override", () => {
+            var s = new Session(); bool asked = false;
+            Reject<InvalidOperationException>(() => FlashWith(s, Path.Combine(root, "cross-flash"), Known(other, s.Original),
+                (_, _) => { asked = true; return true; }).GetAwaiter().GetResult());
+            Check(!asked && s.Events.SequenceEqual(new[] { "read", "dispose" }));
+            Check(Directory.GetFiles(Path.Combine(root, "cross-flash"), "*.bin").Length == 1);
+        });
+        test("unrecognized image without override refuses flash and keeps the verified backup", () => {
+            var s = new Session();
+            Reject<OperationCanceledException>(() => FlashWith(s, Path.Combine(root, "unknown-image"), null).GetAwaiter().GetResult());
+            Check(s.Events.SequenceEqual(new[] { "read", "dispose" }));
+            Check(Directory.GetFiles(Path.Combine(root, "unknown-image"), "*.bin").Length == 1);
+        });
+        test("unrecognized image flashes only after explicit override with a verified backup", () => {
+            var s = new Session(); RoleIdentification? seen = null; BackupResult? backup = null;
+            FlashWith(s, Path.Combine(root, "override"), null, (id, b) => { seen = id; backup = b; return true; })
+                .GetAwaiter().GetResult();
+            Check(seen!.Status == RoleMatchStatus.Unrecognized && File.ReadAllBytes(backup!.BinPath).SequenceEqual(s.Original));
+            Check(s.Events.SequenceEqual(new[] { "read", "flash", "leave", "dispose" }));
+        });
+        test("declined override refuses flash", () => {
+            var s = new Session();
+            Reject<OperationCanceledException>(() => FlashWith(s, Path.Combine(root, "override-declined"), null, (_, _) => false)
+                .GetAwaiter().GetResult());
+            Check(!s.Events.Contains("flash"));
+        });
+        test("image matching two roles is ambiguous and needs override", () => {
+            var s = new Session(); RoleMatchStatus? status = null;
+            var both = Known(firmware.Target.Id, s.Original).Concat(Known(other, s.Original)).ToArray();
+            Reject<OperationCanceledException>(() => FlashWith(s, Path.Combine(root, "ambiguous"), both,
+                (id, _) => { status = id.Status; return false; }).GetAwaiter().GetResult());
+            Check(status == RoleMatchStatus.Ambiguous && !s.Events.Contains("flash"));
+        });
+        test("restore onto an image of another role is refused before erase", () => {
+            var backup = BackupRestoreService.SaveSnapshot("BH", Path.Combine(root, "restore-cross-input"), new byte[BackupRestoreService.FlashSize]);
+            var s = new Session();
+            Reject<InvalidOperationException>(() => new BackupRestoreService(() => s).RestoreAsync("BH", backup.BinPath, progress,
+                _ => { }, default, backup.Sha256, Path.Combine(root, "restore-cross"), null, (_, _) => true,
+                Known("C2", s.Original), (_, _) => true).GetAwaiter().GetResult());
+            Check(s.Events.SequenceEqual(new[] { "read", "dispose" }));
+        });
+        test("exact ARX release bytes identify the role; one changed byte does not", () => {
+            byte[] flash = Enumerable.Repeat((byte)0xFF, BackupRestoreService.FlashSize).ToArray();
+            foreach (var pair in firmware.Image.Bytes)
+                flash[pair.Key - BackupRestoreService.FlashStart] = pair.Value;
+            var sig = new RoleSignature[] { new HexRoleSignature(firmware.Target.Id, "ARX test release", firmware.Image) };
+            var id = RoleIdentifier.Identify(flash, sig);
+            Check(id.Status == RoleMatchStatus.Recognized && id.Role == firmware.Target.Id);
+            uint first = firmware.Image.Bytes.Keys.First();
+            flash[first - BackupRestoreService.FlashStart] ^= 0x01;
+            Check(RoleIdentifier.Identify(flash, sig).Status == RoleMatchStatus.Unrecognized);
+        });
+        test("region signature ignores persistent pages and covers the whole role application area", () => {
+            byte[] flash = Enumerable.Repeat((byte)0x5A, BackupRestoreService.FlashSize).ToArray();
+            var sig = Known("C1", flash);
+            flash[0x1F800] ^= 0xFF; // settings page changes with use
+            Check(RoleIdentifier.Identify(flash, sig).Role == "C1");
+            flash[0x17FFF] ^= 0xFF; // last application byte of C1
+            Check(RoleIdentifier.Identify(flash, sig).Status == RoleMatchStatus.Unrecognized);
+        });
+        test("golden references sign only catalogued images with matching hash and role", () => {
+            string dir = Path.Combine(root, "golden"); Directory.CreateDirectory(dir);
+            byte[] c1 = Enumerable.Repeat((byte)0x11, BackupRestoreService.FlashSize).ToArray();
+            byte[] bh = Enumerable.Repeat((byte)0x22, BackupRestoreService.FlashSize).ToArray();
+            var b1 = BackupRestoreService.SaveSnapshot("C1", dir, c1);
+            var b2 = BackupRestoreService.SaveSnapshot("BH", dir, bh);
+            string json = Path.Combine(dir, "golden-references.json");
+            File.WriteAllText(json, "{\"references\":[" +
+                $"{{\"role\":\"C1\",\"imageSha256\":\"{b1.Sha256}\"}}," +
+                $"{{\"role\":\"C2\",\"imageSha256\":\"{b2.Sha256}\"}}," +   // hash catalogued as BH: conflict
+                $"{{\"role\":\"BH\",\"imageSha256\":\"{new string('b', 64)}\"}}]}}"); // not imported
+            var logs = new List<string>();
+            var catalog = new[] { (b1.Role, b1.Sha256, b1.BinPath), (b2.Role, b2.Sha256, b2.BinPath) };
+            var sigs = GoldenReferenceSignatures.Load(json, catalog, logs.Add);
+            Check(sigs.Count == 1 && sigs[0].Role == "C1" && sigs[0].Matches(c1) && !sigs[0].Matches(bh));
+            Check(logs.Count == 2);
+            File.WriteAllBytes(b1.BinPath, bh); // catalogued file altered after import
+            Check(GoldenReferenceSignatures.Load(json, catalog, _ => { }).Count == 0);
+            Check(GoldenReferenceSignatures.Load(Path.Combine(dir, "missing.json"), catalog, _ => { }).Count == 0);
         });
     }
 

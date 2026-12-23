@@ -46,6 +46,7 @@
     <Compile Include="..\..\updater\AlfaRaceX.Updater\IntelHexImage.cs" Link="Core\IntelHexImage.cs" />
     <Compile Include="..\..\updater\AlfaRaceX.Updater\ManifestClient.cs" Link="Core\ManifestClient.cs" />
     <Compile Include="..\..\updater\AlfaRaceX.Updater\Models.cs" Link="Core\Models.cs" />
+    <Compile Include="..\..\updater\AlfaRaceX.Updater\RoleIdentification.cs" Link="Core\RoleIdentification.cs" />
     <Compile Include="..\..\updater\AlfaRaceX.Updater\UpdateCoordinator.cs" Link="Core\UpdateCoordinator.cs" />
     <Compile Include="..\..\updater\AlfaRaceX.Updater\UsbDeviceEnumerator.cs" Link="Core\UsbDeviceEnumerator.cs" />
     <Compile Include="..\..\updater\AlfaRaceX.Updater\WinUsbNative.cs" Link="Core\WinUsbNative.cs" />

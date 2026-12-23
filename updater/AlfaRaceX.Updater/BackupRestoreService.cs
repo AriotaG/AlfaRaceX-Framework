@@ -159,7 +159,9 @@ internal sealed class BackupRestoreService
         string? expectedSha256 = null,
         string? safetyBackupFolder = null,
         Action<BackupResult>? backupCreated = null,
-        Func<string, string, bool>? confirmTarget = null)
+        Func<string, string, bool>? confirmTarget = null,
+        IReadOnlyList<RoleSignature>? roleSignatures = null,
+        Func<RoleIdentification, BackupResult, bool>? confirmOverride = null)
     {
         role = NormalizeRole(role);
 
@@ -171,7 +173,9 @@ internal sealed class BackupRestoreService
             using var dfu = _openDevice();
 
             RequireTargetConfirmation(dfu, role, confirmTarget, log, ct);
-            CaptureSafetyBackup(dfu, role, safetyBackupFolder, log, ct, backupCreated);
+            var (safety, installed) = CaptureSafetyBackupWithData(dfu, role, safetyBackupFolder, log, ct, backupCreated);
+            ct.ThrowIfCancellationRequested();
+            RoleIdentifier.Enforce(role, installed, roleSignatures, safety, confirmOverride, log);
             ct.ThrowIfCancellationRequested();
             log($"Ripristino {role}: SHA-256 {hash}.");
             var restoreProgress = new InlineProgress<int>(p =>
@@ -211,7 +215,13 @@ internal sealed class BackupRestoreService
     }
 
     internal static BackupResult CaptureSafetyBackup(IDfuDevice device, string role, string? folder,
-        Action<string> log, CancellationToken ct, Action<BackupResult>? backupCreated)
+        Action<string> log, CancellationToken ct, Action<BackupResult>? backupCreated) =>
+        CaptureSafetyBackupWithData(device, role, folder, log, ct, backupCreated).Backup;
+
+    // Returns the exact bytes that were saved and verified, so role identification
+    // inspects the same image that the operator can restore.
+    internal static (BackupResult Backup, byte[] Data) CaptureSafetyBackupWithData(IDfuDevice device, string role,
+        string? folder, Action<string> log, CancellationToken ct, Action<BackupResult>? backupCreated)
     {
         ct.ThrowIfCancellationRequested();
         folder ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AlfaRaceX", "Backups");
@@ -221,7 +231,7 @@ internal sealed class BackupRestoreService
         BackupResult backup = SaveSnapshot(role, folder, data, device.DevicePath);
         backupCreated?.Invoke(backup);
         log($"Backup preventivo verificato: {backup.BinPath}; SHA-256 {backup.Sha256}.");
-        return backup;
+        return (backup, data);
     }
 
     private static void VerifyMetadataIfPresent(

@@ -49,7 +49,9 @@ internal sealed class UpdateCoordinator
         CancellationToken ct,
         string? safetyBackupFolder = null,
         Action<BackupResult>? backupCreated = null,
-        Func<string, string, bool>? confirmTarget = null)
+        Func<string, string, bool>? confirmTarget = null,
+        IReadOnlyList<RoleSignature>? roleSignatures = null,
+        Func<RoleIdentification, BackupResult, bool>? confirmOverride = null)
     {
         return Task.Run(() =>
         {
@@ -58,7 +60,10 @@ internal sealed class UpdateCoordinator
             firmware.Image.ValidateApplicationRange(firmware.Target.ApplicationStart, firmware.Target.ApplicationLimitExclusive);
             using var dfu = _openDevice();
             BackupRestoreService.RequireTargetConfirmation(dfu, firmware.Target.Id, confirmTarget, log, ct);
-            BackupRestoreService.CaptureSafetyBackup(dfu, firmware.Target.Id, safetyBackupFolder, log, ct, backupCreated);
+            var (safety, installed) = BackupRestoreService.CaptureSafetyBackupWithData(
+                dfu, firmware.Target.Id, safetyBackupFolder, log, ct, backupCreated);
+            ct.ThrowIfCancellationRequested();
+            RoleIdentifier.Enforce(firmware.Target.Id, installed, roleSignatures, safety, confirmOverride, log);
             ct.ThrowIfCancellationRequested();
 
             log($"Rilevato dispositivo DFU per {firmware.Target.Label}.");
